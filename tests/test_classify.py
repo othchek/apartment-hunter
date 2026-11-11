@@ -668,3 +668,71 @@ def test_sala_row_unchanged_by_kenitra():
 def test_road_named_after_a_city_is_not_that_city(title):
     # "طريق القنيطرة" / "route de Kénitra" is a road in Salé, not a location in Kénitra
     assert classify(AT(title, None, "Salé")).category != "out_of_area"
+
+
+# --- other Moroccan cities named in the text (whole-city areas) ---------------------
+
+@pytest.mark.parametrize(
+    "title,where",
+    [
+        ("شقة مفرشة للكراء بتجزئة الكولف بطنجة", "Tanger"),        # live Kénitra miss (city field says Kenitra)
+        ("Appartement à louer à Tanger Malabata", "Tanger"),
+        ("Appartement meublé Casablanca Maarif", "Casablanca"),
+        ("شقة للكراء بالدار البيضاء", "Casablanca"),
+        ("Appartement à louer Marrakech Guéliz", "Marrakech"),
+        ("شقة للكراء في مراكش", "Marrakech"),
+        ("Appartement à louer Fès", "Fès"),
+        ("شقة للكراء بفاس", "Fès"),
+        ("Appartement à louer Agadir", "Agadir"),
+        ("شقة للكراء بأكادير", "Agadir"),
+        ("Appartement à louer Meknès", "Meknès"),
+        ("شقة للكراء مكناس", "Meknès"),
+        ("Appartement à louer Tétouan", "Tétouan"),
+        ("شقة للكراء تطوان", "Tétouan"),
+        ("Appartement à louer Oujda", "Oujda"),
+        ("شقة للكراء بوجدة", "Oujda"),
+        ("Appartement à louer El Jadida", "El Jadida"),
+        ("شقة للكراء بالجديدة", "El Jadida"),
+        ("شقة للكراء سلا الجديدة", "Salé"),
+        ("Appartement à louer Sala Al Jadida", "Salé"),
+        ("Appartement à louer Témara", "Temara"),
+        ("شقة للكراء بالمحمدية", "Mohammedia"),
+        ("شقة للكراء بالرباط", "Rabat"),
+    ],
+)
+def test_kenitra_text_naming_another_city(title, where):
+    c = classify(KT(title, None, "Kenitra"))
+    assert c.category == "out_of_area", c.reasons
+    assert where in c.reasons[0], c.reasons
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "شقة للكراء في الإقامة الجديدة بالقنيطرة",   # "the new residence" + alias
+        "شقة للكراء في الإقامة الجديدة",            # الجديدة as an adjective, no city
+        "شقة جديدة للكراء",
+        "Appartement à louer, 2h de Casablanca",       # distance, not location
+        "Appartement à louer Kénitra, ancien de Fès",  # alias wins
+        "Appartement à louer près de la route de Tanger",
+    ],
+)
+def test_kenitra_not_fooled_by_city_words(title):
+    assert classify(KT(title, None, "Kenitra")).category != "out_of_area"
+
+
+def test_sala_area_unchanged_by_new_cities():
+    assert classify(AT("شقة للكراء سلا الجديدة", None, "Salé")).category == "rental_monthly"
+    assert classify(AT("Appartement à louer Sala El Jadida", None, "Salé")).category == "rental_monthly"
+    assert classify(AT("شقة للكراء بطنجة", None, "Salé")).category == "out_of_area"
+
+
+def test_el_jadida_is_ambiguous_inside_sala_el_jadida():
+    # live rows #115/#120: Avito sector Sala El Jadida, "résidence Romana" (in Sala Al Jadida) —
+    # locals shorten Sala El Jadida to "El Jadida", so in this area the city name proves nothing
+    c = classify(AT("Appartement deux chambres salon à vendre El Jadida",
+                    "Appartement deux chambres salon à vendre El Jadida\nrésidence Romana", "Salé", "Sala El Jadida",
+                    "avito", 6300))
+    assert c.category != "out_of_area", c.reasons
+    # …but from Kénitra it is still another city
+    assert classify(KT("Appartement deux chambres salon à vendre El Jadida", None, "Kenitra")).category == "out_of_area"

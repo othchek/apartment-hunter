@@ -227,7 +227,7 @@ RENTAL = [r"\ba louer\b", r"\blocation\b", r"\bloyer\b", r"\bfor rent\b", r"\bto
 # Other cities and towns (display name, patterns on normalized text). An area's own city is skipped.
 OTHER_CITIES = [
     ("Rabat", [r"\brabat\b", r"الرباط", r"\brbat\b"]),
-    ("Salé", [r"\bsale\b", r"\bsla\b", r"(?<!\w)ب?سلا\b"]),
+    ("Salé", [r"\bsale\b", r"\bsla\b", r"(?<!\w)ب?سلا\b", r"\bsala (?:al |el )?jadida\b"]),
     ("Temara", [r"\btemara\b", r"تمار[ةه]"]),
     ("Kénitra", [r"\bkenitra\b", r"\bk?nitra\b", r"القنيطر[ةه]"]),
     ("Mehdia", [r"\bmehd[iy]a\b", r"المهدي[ةه]"]),
@@ -241,6 +241,17 @@ OTHER_CITIES = [
     ("Mohammedia", [r"\bmohammedia\b", r"المحمدي[ةه]"]),
     ("Sidi Allal El Bahraoui", [r"\bsidi allal\b", r"سيدي علال"]),
     ("Ain Aouda", [r"\bain aouda\b", r"عين عود[ةه]"]),
+    ("Tanger", [r"\btang(?:er|ier)\b", r"\btanja\b", r"(?<!\w)[بلف]?طنج[ةه]"]),
+    ("Marrakech", [r"\bmarra?ke?(?:ch|sh)\b", r"(?<!\w)[بلف]?مراكش"]),
+    ("Fès", [r"\bfe[sz]\b", r"(?<!\w)[بلف]?فاس\b"]),
+    ("Agadir", [r"\bagadir\b", r"(?<!\w)[بلف]?اكادير"]),
+    ("Meknès", [r"\bmeknes\b", r"(?<!\w)[بلف]?مكناس"]),
+    ("Tétouan", [r"\btetou?an\b", r"(?<!\w)[بلف]?تطوان"]),
+    ("Oujda", [r"\boujda\b", r"(?<!\w)[بلف]?وجد[ةه]\b"]),
+    # El Jadida — never the "jadida" of Sala (Al/El) Jadida / سلا الجديدة; in Arabic, الجديدة is also
+    # the adjective "new", so only "بالجديدة", "في الجديدة", "مدينة الجديدة" count
+    ("El Jadida", [r"(?<!sala )(?<!sale )(?<!sla )\b(?:el|al)[ -]?jadida\b", r"(?<!\w)بالجديد[ةه]\b",
+                   r"(?:\bفي|مدين[ةه]) الجديد[ةه]\b"]),
 ]
 # Rabat districts — only used to make the reason precise ("Located in Rabat (Agdal)").
 RABAT_DISTRICTS = [("Agdal", r"\bagdal\b|اكدال"), ("Hay Riad", r"\bhay riad\b|حي الرياض"), ("Hassan", r"\bhassan\b|حسان"),
@@ -282,7 +293,7 @@ AREA_PLACES: dict[str, dict[str, list[tuple[str, str]]]] = {
 
 # "à 15 min de Rabat", "à 10 minutes de Technopolis et du centre-ville de Rabat", "قرب الرباط":
 # proximity, not location — a proximity word anywhere earlier in the same clause.
-_NEAR = re.compile(r"\b(?:proche|pres|a cote|cote|direction|route|vers|min(?:utes?)?|km|loin|acces|minutes)\b"
+_NEAR = re.compile(r"\b(?:proche|pres|a cote|cote|direction|route|vers|min(?:utes?)?|km|loin|acces|minutes|heures?|\d+ ?h)\b"
                    r"|قرب|قريب|بجانب|على بعد|دقيق[ةه]|دقائق|كلم|طريق|شارع")
 _CLAUSE_END = re.compile(r"[.;!?\n•|]")
 # Places named after Rabat but located in Salé / the region name
@@ -351,7 +362,11 @@ def out_of_area_reason(l: RawListing) -> str | None:
             place = f"Rabat ({d})" if d else place
         return f"Located in {place}, outside {area.label} city" if whole_city else f"Located in {place}, not {area.label}"
 
-    others = [(n, p) for n, p in OTHER_CITIES if normalize(n) != home and not alias.search(normalize(n))]
+    # skip the area's own city, and any city whose name is part of the area's own name
+    # ("El Jadida" inside "Sala El Jadida": a bare mention is ambiguous there)
+    own = " | ".join(normalize(x) for x in area.aliases + (area.label,))
+    others = [(n, p) for n, p in OTHER_CITIES
+              if normalize(n) != home and not alias.search(normalize(n)) and normalize(n) not in own]
     city = _named(others, text)
     if city:
         return located(city)
