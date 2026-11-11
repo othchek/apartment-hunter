@@ -29,7 +29,8 @@ AREAS: dict[str, Area] = {
         aliases=(
             "sala al jadida", "sala el jadida", "sala jadida", "sala aljadida", "sala eljadida",
             "sale al jadida", "sale el jadida", "sale jadida", "sala jdida", "sla jdida", "sla el jadida",
-            "salé la nouvelle", "sale la nouvelle", "سلا الجديدة", "سلا الجديده",
+            "salé la nouvelle", "sale la nouvelle", "sala la nouvelle", "sla la nouvelle", "sla al jadida",
+            "سلا الجديدة", "سلا الجديده", "سلا جديدة",
         ),
         facebook_url="https://www.facebook.com/marketplace/108085075885850/propertyrentals?radius=10&sortBy=creation_time_descend&exact=false",
     ),

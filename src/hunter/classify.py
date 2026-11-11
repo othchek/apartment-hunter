@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from . import config
 from .models import Classification, RawListing
 
 SALE_MIN = 200_000          # sale-sized price
@@ -181,7 +182,7 @@ _HOUSING = (r"(?:\bappartements?\b|\bappart\b|\bappt?\b|\bstudios?\b|\blogements
 WANTED = re.compile(rf"^{_GREETING}{_SEEK}(?!\s+(?:un |une |des |le |la )?(?:co)?(?:locataires?|acheteurs?|preneurs?)\b)"
                     rf".{{0,60}}?{_HOUSING}")
 # Unambiguous request phrases, anywhere in the text (e.g. an ad pasted with chat filler before it).
-WANTED_ANYWHERE = [r"\bdemande de location\b", r"\bje (?:veux|voudrais|souhaite|cherche a) louer\b",
+WANTED_ANYWHERE = [r"\bdemande de location\b", r"\b(?:j'?\s?ai )?besoin d['\s]?un (?:appartement|appart|studio|logement)\b", r"\bje (?:veux|voudrais|souhaite|cherche a) louer\b",
                    r"\bnous (?:voulons|souhaitons|cherchons a) louer\b", r"\bbudget(?: max(?:imum)?)? ?: ?\d",
                    r"\bproprietaires? de (?:bien vouloir )?me contacter\b", r"\bbghit nkri\b"]
 
@@ -207,6 +208,111 @@ MONTHLY_STRONG = [r"\bpar mois\b", r"/ ?mois\b", r"\ble mois\b", r"\bmensuel(?:l
 RENTAL = [r"\ba louer\b", r"\blocation\b", r"\bloyer\b", r"\bfor rent\b", r"\bto let\b", r"\brent\b",
           r"للكراء", r"كراء", r"للايجار", r"ايجار", r"\blil ?kra\b", r"\bl ?kra\b", r"\blkra\b", r"\bkra\b",
           r"\blil ?kira\b"] + MONTHLY_STRONG
+
+
+# ------------------------------------------------------------- location
+
+# Other cities (display name, patterns on normalized text).
+OTHER_CITIES = [
+    ("Rabat", [r"\brabat\b", r"الرباط", r"\brbat\b"]),
+    ("Temara", [r"\btemara\b", r"تمار[ةه]"]),
+    ("Kenitra", [r"\bkenitra\b", r"القنيطر[ةه]"]),
+    ("Bouznika", [r"\bbouznika\b", r"بوزنيق[ةه]"]),
+    ("Skhirat", [r"\bskhirat\b", r"الصخيرات"]),
+    ("Harhoura", [r"\bharhoura\b", r"الهرهور[ةه]"]),
+    ("Casablanca", [r"\bcasablanca\b", r"\bcasa\b", r"الدار البيضاء"]),
+    ("Mohammedia", [r"\bmohammedia\b", r"المحمدي[ةه]"]),
+    ("Sidi Allal El Bahraoui", [r"\bsidi allal\b", r"سيدي علال"]),
+    ("Ain Aouda", [r"\bain aouda\b", r"عين عود[ةه]"]),
+]
+# Rabat districts — only used to make the reason precise ("Located in Rabat (Agdal)").
+RABAT_DISTRICTS = [("Agdal", r"\bagdal\b|اكدال"), ("Hay Riad", r"\bhay riad\b|حي الرياض"), ("Hassan", r"\bhassan\b|حسان"),
+                   ("Océan", r"\bocean\b|المحيط"), ("Souissi", r"\bsouissi\b|السويسي"), ("Médina", r"\bmedina\b|المدين[ةه]"),
+                   ("Akkari", r"\bakkari\b|العكاري"), ("Yacoub El Mansour", r"\byacoub el mansour\b|يعقوب المنصور")]
+# Other Salé districts (Hay Karima / Hay Rahma deliberately left neutral).
+OTHER_SALE_DISTRICTS = [
+    ("Tabriquet", r"\btabri(?:quet|ket|kt|9et)\b|تابريكت"), ("Bettana", r"\bbett?ana\b|بطان[ةه]"),
+    ("Sidi Moussa", r"\bsidi moussa\b|سيدي موسى"), ("Hay Salam", r"\bhay (?:es)?salam\b|حي السلام"),
+    ("Laayayda", r"\bla?ayayda\b|\blaayayda\b|(?:ال|ل)عيايد[ةه]"), ("Karia", r"\bkaria\b|القري[ةه]"),
+    ("Hssaine", r"\bhssa[iy]ne?\b|حصين"), ("Sehb El Caid", r"\bs[ae]hb el ca[iï]d\b|صهب القايد"),
+    ("Médina de Salé", r"\bmedina (?:de )?sale\b|المدين[ةه] القديم[ةه]"), ("Bab Lamrissa", r"\bbab (?:la|el )?mrissa\b|باب المريس[ةه]"),
+    ("Hay Inbiaat", r"\b(?:hay )?inbi?a+t\b|الانبعاث"), ("Sidi Taibi", r"\bsidi taibi\b|سيدي الطيبي"),
+    ("Bouknadel", r"\bbouknadel\b|بوقنادل"),
+]
+# "à 15 min de Rabat", "à 10 minutes de Technopolis et du centre-ville de Rabat", "قرب الرباط":
+# proximity, not location — a proximity word anywhere earlier in the same clause.
+_NEAR = re.compile(r"\b(?:proche|pres|a cote|cote|direction|route|vers|min(?:utes?)?|km|loin|acces|minutes)\b"
+                   r"|قرب|قريب|بجانب|على بعد|دقيق[ةه]|دقائق|كلم")
+_CLAUSE_END = re.compile(r"[.;!?\n•|]")
+# Places named after Rabat but located in Salé / the region name
+_RABAT_NOT_RABAT = re.compile(r"(?:\buir|universite internationale|aeroport|airport|universite|gare)\s+(?:de |du |d'?)?$")
+# the region "Rabat-Salé(-Kénitra)" names no particular city
+_REGION = re.compile(r"\brabat[\s-]+sale(?:[\s-]+(?:zemmour[\s-]+zaer|kenitra))?\b|الرباط[\s-]+سلا(?:[\s-]+القنيطر[ةه])?")
+
+
+def _alias_regex(aliases: tuple[str, ...]) -> re.Pattern | None:
+    alts = sorted({normalize(a) for a in aliases}, key=len, reverse=True)
+    if not alts:
+        return None
+    # spaces optional between words: "salajadida", "sala-al-jadida"
+    return re.compile("|".join(r"[\s-]*".join(map(re.escape, a.split())) for a in alts))
+
+
+_ALIAS_CACHE: dict[str, re.Pattern | None] = {}
+
+
+def _area_alias(slug: str) -> re.Pattern | None:
+    if slug not in _ALIAS_CACHE:
+        area = config.AREAS.get(slug)
+        _ALIAS_CACHE[slug] = _alias_regex(area.aliases + (area.label,)) if area else None
+    return _ALIAS_CACHE[slug]
+
+
+def _named(patterns: list[tuple[str, str | list[str]]], text: str) -> str | None:
+    """Display name of the first place clearly named in text (proximity mentions skipped)."""
+    for name, pats in patterns:
+        for p in [pats] if isinstance(pats, str) else pats:
+            for m in re.finditer(p, text):
+                before = text[max(0, m.start() - 70) : m.start()]
+                clause = _CLAUSE_END.split(before)[-1]
+                if _NEAR.search(clause) or _RABAT_NOT_RABAT.search(before[-40:]):
+                    continue
+                return name
+    return None
+
+
+def out_of_area_reason(l: RawListing) -> str | None:
+    """Why this listing is outside its search area, or None when it is inside — or when we
+    can't tell (unknown location must never hide a real rental)."""
+    area = config.AREAS.get(l.area)
+    alias = _area_alias(l.area)
+    if area is None or alias is None:
+        return None
+    text = normalize(f"{l.title or ''} {l.description or ''}")
+    if alias.search(text):
+        return None
+    text = _REGION.sub(" ", text)
+    label = area.label
+
+    def located(place: str) -> str:
+        if place == "Rabat":
+            d = _named(RABAT_DISTRICTS, text)
+            place = f"Rabat ({d})" if d else place
+        return f"Located in {place}, not {label}"
+
+    city = _named(OTHER_CITIES, text)
+    if city:
+        return located(city)
+    if l.neighbourhood and alias.search(normalize(l.neighbourhood)):
+        return None
+    home = normalize(area.city)
+    if l.city and normalize(l.city) != home and not alias.search(normalize(l.city)):
+        known = next((n for n, _ in OTHER_CITIES if normalize(n) == normalize(l.city)), l.city)
+        return located(known)
+    district = _named(OTHER_SALE_DISTRICTS, text)
+    if district:
+        return f"Located in {district} ({area.city}), not {label}"
+    return None
 
 
 # ------------------------------------------------------------- rooms hint
@@ -291,6 +397,11 @@ def classify(l: RawListing) -> Classification:
         w = _find(NOT_REAL_ESTATE, raw_title)
         if w:
             return Classification("not_apartment", [f'Not a property listing (service or furniture): title says "{w}"'])
+
+    # 1c. outside the search area
+    reason = out_of_area_reason(l)
+    if reason:
+        return Classification("out_of_area", [reason])
 
     # 2. single room / colocation
     w = _find(ROOM_OFFER[:1], title) or _find(ROOM_OFFER[1:], text)
