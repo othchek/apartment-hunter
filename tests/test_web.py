@@ -185,3 +185,66 @@ def test_wanted_is_a_hidden_kind_in_api(tmp_path):
 def test_page_has_wanted_label(tmp_path):
     js = TestClient(create_app(tmp_path / "w.db")).get("/static/app.js").text
     assert "wanted:" in js and "Wanted ads" in js
+
+
+def test_studio_rooms_hint_used_by_min_rooms_filter(tmp_path):
+    conn = storage.connect(tmp_path / "s.db")
+    rows = [raw("st", "Studio à louer agdal", 3000), raw("ap", "Appartement à louer", 4000),
+            raw("f3", "Appartement F3 à louer", 4200), raw("b2", "Appartement 2 chambres", 5000, bedrooms=2)]
+    for i in storage.upsert_listings(conn, rows, NOW):
+        storage.set_classification(conn, i, Classification("rental_monthly", ["x"]))
+    conn.close()
+    c = TestClient(create_app(tmp_path / "s.db"))
+    default = {l["title"]: l for l in c.get("/api/listings").json()["listings"]}
+    assert set(default) == {"Appartement à louer", "Appartement F3 à louer", "Appartement 2 chambres"}  # studio dropped (0 < 2)
+    assert default["Appartement F3 à louer"]["rooms_hint"] == 2
+    assert default["Appartement à louer"]["rooms_hint"] is None   # unknown rooms still shown
+    assert default["Appartement 2 chambres"]["rooms_hint"] == 2
+    anyrooms = {l["title"]: l for l in c.get("/api/listings", params={"min_rooms": 0}).json()["listings"]}
+    assert anyrooms["Studio à louer agdal"]["rooms_hint"] == 0
+    three = {l["title"] for l in c.get("/api/listings", params={"min_rooms": 3}).json()["listings"]}
+    assert three == {"Appartement à louer"}  # F3 (2) dropped, unknown kept
+
+
+def test_page_has_not_apartment_label(tmp_path):
+    js = TestClient(create_app(tmp_path / "w.db")).get("/static/app.js").text
+    assert "not_apartment:" in js and "Not an apartment" in js
+
+
+def _furnish_db(tmp_path):
+    conn = storage.connect(tmp_path / "f.db")
+    spec = [  # (sid, furnished, hours ago, hood) — newest unknown is newer than every confirmed one
+        ("u_new", None, 1, "Hay Karima"), ("y_old", True, 50, "Sala Al Jadida"), ("y_new", True, 5, "Hay Karima"),
+        ("n_mid", False, 20, "Sala Al Jadida"), ("u_old", None, 60, "Sala Al Jadida"),
+    ]
+    for sid, furn, h, hood in spec:
+        (i,) = storage.upsert_listings(conn, [raw(sid, f"Appartement {sid}", 4500, bedrooms=2, furnished=furn, hood=hood)],
+                                       NOW - timedelta(hours=h))
+        storage.set_classification(conn, i, Classification("rental_monthly", ["x"]))
+    conn.close()
+    return TestClient(create_app(tmp_path / "f.db"))
+
+
+def test_furnished_filter_confirmed_first_then_not_stated(tmp_path):
+    c = _furnish_db(tmp_path)
+    ls = c.get("/api/listings", params={"furnished": "true"}).json()["listings"]
+    assert [l["title"] for l in ls] == ["Appartement y_new", "Appartement y_old", "Appartement u_new", "Appartement u_old"]
+    assert [l["furnished_known"] for l in ls] == [True, True, False, False]
+
+
+def test_furnished_order_kept_with_several_neighbourhoods(tmp_path):
+    c = _furnish_db(tmp_path)
+    ls = c.get("/api/listings", params={"furnished": "false", "neighbourhood": "Hay Karima,Sala Al Jadida"}).json()["listings"]
+    assert [l["title"] for l in ls] == ["Appartement n_mid", "Appartement u_new", "Appartement u_old"]
+
+
+def test_without_furnished_filter_plain_newest_first(tmp_path):
+    c = _furnish_db(tmp_path)
+    ls = c.get("/api/listings").json()["listings"]
+    assert [l["title"] for l in ls][:2] == ["Appartement u_new", "Appartement y_new"]
+    assert {l["title"]: l["furnished_known"] for l in ls}["Appartement u_new"] is False
+
+
+def test_page_renders_furnishing_divider(tmp_path):
+    js = TestClient(create_app(tmp_path / "w.db")).get("/static/app.js").text
+    assert "Furnishing not stated" in js

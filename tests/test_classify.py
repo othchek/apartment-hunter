@@ -1,6 +1,6 @@
 import pytest
 
-from hunter.classify import classify, extract_price_hint, normalize
+from hunter.classify import classify, extract_price_hint, normalize, rooms_hint
 from hunter.models import RawListing
 
 
@@ -346,3 +346,120 @@ def test_wanted_ad_with_filler_opening(description):
 def test_offer_mentioning_budget_word_is_not_wanted():
     c = classify(L("Appartement à louer", 3000, "Adapté à un petit budget étudiant, 2 chambres, contactez le propriétaire"))
     assert c.category == "rental_monthly", c.reasons
+
+
+# --- live Facebook run (supervisor fix 2) ---------------------------------------
+
+def FB(title, price=None, description=None, property_type=None):
+    l = L(title, price, description, property_type=property_type)
+    l.source = "facebook"
+    return l
+
+
+@pytest.mark.parametrize(
+    "title,price,property_type",
+    [
+        ("Magasin commercial", 4500, None),
+        ("Appartement à usage bureau 110m2", 6500, None),
+        ("Appartement à louer pour usage professionnel", 5000, "Appartements, à louer"),
+        ("كراج  كبير للكراء سلا حي الانبعاث قرب شريع حسان", None, None),
+        ("☕️مقهى مسيرة و مجهزة للكراء في موقع  استراتيجي☕️", 120000, None),
+        ("Comptoir Réception sur Mesure au Maroc", 1, None),
+        ("معلم صباغة جميع ديكورات", 30, "Property to rent"),
+        ("ديكورات صباغة عصرية آي آستفسار مرحبا", 25, None),
+        ("محل تجاري للكراء بمساحة 16 متر مربع – مازة العيايدة، سلا", 2000, None),
+        ("Garage avandre محل تجاري للبيع سلا", 16, None),
+        ("كراج للبيع سلا الجديدة", 58, None),
+        ("محال للبيع قصارياة الحمد18 الميترو", 45, None),
+        ("Magasin à louer en gérance libre", 18000, None),
+        ("Commerce en location", 1, None),
+        ("À louer restaurant déjà équipé", 15000, None),
+        ("مخزن للكراء بسلا الجديدة – مساحة 100 متر", 8500, None),
+        ("لاكاب للكراء مساح 90 متر العنوان لعيايدة", 4000, None),
+        ("Plateau bureau 110m2 deux façades à louer au médecin", None, None),
+        ("Terrain à vendre Sala Al Jadida", 900000, None),
+        ("بقعة أرضية للبيع", None, None),
+        ("Dépôt à louer 200 m²", 6000, None),
+        ("Lit superposé\nغرفة نوم طبقات لمساحة أكثر", None, None),
+    ],
+)
+def test_not_apartment(title, price, property_type):
+    c = classify(FB(title, price, property_type=property_type))
+    assert c.category == "not_apartment", c.reasons
+
+
+@pytest.mark.parametrize(
+    "title,description",
+    [
+        ("Appartement à louer avec garage", "2 chambres, parking"),
+        ("Appartement à louer", "Proche magasins, café et commerces, 2 chambres"),
+        ("Appartement 3 chambres", "Bureau dans le salon, cuisine équipée"),
+        ("شقة للكراء مع كراج", None),
+        ("شقة للكراء في الطابق الأرضي", None),
+    ],
+)
+def test_apartment_with_incidental_non_apartment_words(title, description):
+    assert classify(L(title, 4500, description)).category == "rental_monthly"
+
+
+def test_rahn_is_unknown_with_reason():
+    c = classify(FB("شقة للرهن رباط"))
+    assert c.category == "unknown"
+    assert any("Rahn" in r for r in c.reasons)
+
+
+def test_explicit_monthly_wording_beats_nightly_price():
+    c = classify(FB("شقق مفروشة للكراء الشهري بسلا - القرية قرب مستشفى مولاي عبد", 200))
+    assert c.category == "rental_monthly", c.reasons
+
+
+@pytest.mark.parametrize("price", [15, 35, 45, 58, 99])
+def test_tiny_price_never_triggers_short_term(price):
+    assert classify(FB("شقة للكراء سلا الجديدة", price)).category != "short_term"
+
+
+def test_tiny_price_with_sale_wording_is_sale():
+    assert classify(FB("شقة للبيع سلا الجديدة", 16)).category == "sale"
+
+
+def test_sale_wording_beats_nightly_price_band():
+    # "180" on Facebook = 180 000 truncated
+    assert classify(FB("شقة للبيع مدينة الرباط العكاري (هوتة) 😍😍", 180)).category == "sale"
+
+
+def test_misspelled_nuite_is_short_term():
+    assert classify(FB("Location par nuite")).category == "short_term"
+
+
+def test_arabic_ijar_daily_is_short_term():
+    c = classify(FB("ستوديو فاخرة مفروشة للإيجار اليومي في الرباط", None))
+    assert c.category == "short_term", c.reasons
+
+
+def test_f3_is_an_apartment_not_a_riad():
+    c = classify(FB("À louer F3 à Maha riad rabat", 4500))
+    assert c.category == "rental_monthly", c.reasons
+
+
+@pytest.mark.parametrize(
+    "title,bedrooms,expected",
+    [
+        ("Studio à louer agdal", None, 0),
+        ("ستوديو مفروش بالرباط الكورنيش", None, 0),
+        ("استوديو للكراء", None, 0),
+        ("Location garçonnière", None, 0),
+        ("Appartement F3 à louer", None, 2),
+        ("Studio à louer", 1, None),          # source already knows → no hint needed
+        ("Appartement à louer", None, None),
+        ("Apparemments neufs f2 f3 a louer", None, None),   # ambiguous
+    ],
+)
+def test_rooms_hint(title, bedrooms, expected):
+    l = FB(title, 3000)
+    l.bedrooms = bedrooms
+    assert rooms_hint(l) == expected
+
+
+def test_studio_reason_mentions_zero_bedrooms():
+    c = classify(FB("Studio à louer à côté de i9amat Assabah", 3000))
+    assert any("0 bedrooms" in r for r in c.reasons)

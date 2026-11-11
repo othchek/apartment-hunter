@@ -312,6 +312,13 @@ select { appearance: none; padding-right: 32px; cursor: pointer; }
 .reasons { margin: 0; padding: 9px 11px; border-radius: 9px; background: var(--bg-2); font-size: 12.5px; color: var(--ink-2); list-style: none; display: flex; flex-direction: column; gap: 3px; }
 .reasons li::before { content: "→ "; color: var(--muted); }
 
+.grid-divider {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; margin: 6px 0 -4px;
+  color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase;
+  animation: rise .5s var(--ease) both;
+}
+.grid-divider::before, .grid-divider::after { content: ""; height: 1px; flex: 1; background: var(--line); }
+
 /* ------------------------------------------------------------ menu + tooltip */
 .menu-wrap { position: relative; }
 .menu {
@@ -366,6 +373,7 @@ select { appearance: none; padding-right: 32px; cursor: pointer; }
 [data-kind="room_or_shared"] .swatch, .swatch.room_or_shared { background: #8b5cf6; }
 [data-kind="house_villa"] .swatch, .swatch.house_villa { background: #0891b2; }
 [data-kind="wanted"] .swatch, .swatch.wanted { background: #db2777; }
+[data-kind="not_apartment"] .swatch, .swatch.not_apartment { background: #57534e; }
 [data-kind="duplicate"] .swatch, .swatch.duplicate { background: #64748b; }
 [data-kind="stale"] .swatch, .swatch.stale { background: #a8a29e; }
 .swatch.rental_monthly { background: var(--accent); }
