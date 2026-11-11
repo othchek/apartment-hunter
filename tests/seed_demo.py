@@ -63,6 +63,15 @@ DEMO = [
 ]
 
 
+# (source, id, title, description, price, bedrooms, m2, furnished, neighbourhood, city, hours_ago, n_photos)
+KENITRA_DEMO = [
+    ("avito", "k301", "Appartement 2 chambres à louer Bir Rami", "Résidence fermée, ascenseur, proche tramway.", 3500, 2, 80, False, "Bir Rami", "Kénitra", 3, 3),
+    ("facebook", "k302", "Appartement meublé Val Fleuri", "3 chambres, salon, cuisine équipée, longue durée.", 5200, 3, 110, True, "Val Fleuri", "Kénitra", 11, 4),
+    ("avito", "k303", "Appartement neuf quartier Mimosas", "2 chambres, double façade, parking.", 4000, 2, 85, False, "Mimosas", "Kénitra", 26, 3),
+    ("facebook", "k304", "شقة للكراء أولاد اوجيه", "شقة من 3 غرف، الطابق الثاني", 2800, 3, None, None, None, "Kénitra", 40, 2),
+    ("facebook", "k305", "Appartement vue mer Mehdia plage", "Location à l'année, 2 chambres.", 4500, 2, 75, True, None, "Mehdia", 18, 3),
+]
+
 # later scrapes saw a lower price
 PRICE_DROPS = {"a102": 6000, "a109": 10200, "f202": 5600}
 # the user's own marks: (status, note)
@@ -71,6 +80,7 @@ MY_MARKS = {
     "a105": ("favourite", None),
     "f201": ("contacted", "Visit Thursday 17:00, ask about the deposit"),
     "a104": ("not_interested", None),
+    "k302": ("favourite", "Near the station — 10 min walk"),
 }
 
 
@@ -91,6 +101,14 @@ def seed(path: Path) -> None:
         if sid in PRICE_DROPS:  # the landlord lowered the price on a later scrape
             l.price_mad = PRICE_DROPS[sid]
             storage.upsert_listings(conn, [l], now - timedelta(hours=max(hours - 30, 1) if hours > 31 else hours / 2))
+    for src, sid, title, desc, price, bed, m2, furn, hood, city, hours, nph in KENITRA_DEMO:
+        storage.upsert_listings(conn, [RawListing(
+            source=src, source_id=sid, area="kenitra",
+            url=f"https://www.avito.ma/fr/kenitra/appartements/{sid}.htm" if src == "avito"
+            else f"https://www.facebook.com/marketplace/item/{sid}/",
+            title=title, description=desc, price_mad=price, city=city, neighbourhood=hood,
+            bedrooms=bed, surface_m2=m2, furnished=furn, photos=pic(sid, nph),
+        )], now - timedelta(hours=hours))
     for r in storage.all_rows(conn):
         storage.set_classification(conn, r.id, classify(r))
     for dup, orig in find_duplicates(storage.all_rows(conn)).items():

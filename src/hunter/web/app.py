@@ -76,6 +76,8 @@ def listing_json(r: ListingRow, now: datetime) -> dict[str, Any]:
         "neighbourhood": r.neighbourhood,
         "city": r.city,
         "source": r.source,
+        "area": r.area,
+        "area_label": AREAS[r.area].label if r.area in AREAS else r.area,
         "photos": [p for p in r.photos if _safe_url(p)],
         "first_seen": _iso(r.first_seen),
         "posted_at": _iso(r.posted_at),
@@ -144,6 +146,8 @@ def create_app(db_path: Path, scrape_trigger: Callable[[list[str]], None] | None
     ):
         if show != "visible" and show not in HIDDEN_KINDS:
             raise HTTPException(422, f"show must be 'visible' or one of {HIDDEN_KINDS}")
+        if area and area not in AREAS:
+            raise HTTPException(422, f"area must be one of {tuple(AREAS)}")
         if user_status and user_status not in MY_LIST:
             raise HTTPException(422, f"user_status must be one of {tuple(MY_LIST)}")
         srcs = tuple(s for s in (sources or ",".join(SOURCES)).split(",") if s)
@@ -157,10 +161,11 @@ def create_app(db_path: Path, scrape_trigger: Callable[[list[str]], None] | None
             everything = storage.all_rows(conn)
             my_counts = {k: sum(r.user_status == k for r in everything) for k in ("favourite", "contacted")}
             if user_status:
-                # "My list" shows everything the user marked, whatever the sidebar filters or the
-                # classifier say (a favourite must never vanish because it became stale or a studio)
+                # "My list" shows everything the user marked — in every area, whatever the sidebar
+                # filters or the classifier say (a favourite must never vanish because it became
+                # stale, a studio, or because another area is selected)
                 wanted = MY_LIST[user_status]
-                mine = [r for r in everything if r.user_status in wanted and (not area or r.area == area)]
+                mine = [r for r in everything if r.user_status in wanted]
                 mine.sort(key=lambda r: (r.posted_at or r.first_seen, r.id), reverse=True)
                 hidden = storage.query(conn, ListingFilter(area=area or None, min_rooms=None), now)[1]
                 return {"listings": [listing_json(r, now) for r in mine], "hidden_counts": hidden,
@@ -185,6 +190,10 @@ def create_app(db_path: Path, scrape_trigger: Callable[[list[str]], None] | None
             # same order as storage.query: confirmed matches first, then "furnishing not stated"
             ordered.sort(key=lambda r: r.furnished is None)
         return {"listings": [listing_json(r, now) for r in ordered], "hidden_counts": counts, "my_counts": my_counts}
+
+    @app.get("/api/areas")
+    def areas():
+        return [{"slug": a.slug, "label": a.label, "city": a.city, "scope": a.scope} for a in AREAS.values()]
 
     @app.get("/api/neighbourhoods")
     def neighbourhoods(area: str | None = None):

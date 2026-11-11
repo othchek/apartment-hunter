@@ -597,3 +597,74 @@ def test_titre_foncier_alone_still_sale():
 )
 def test_review5_price_hint(text, expected):
     assert extract_price_hint(text) == expected
+
+
+# --- Kénitra (whole-city area, supervisor fix 7) ----------------------------------
+
+def KT(title, description=None, city="Kénitra", hood=None, source="facebook", price=4000):
+    l = AT(title, description, city, hood, source, price)
+    l.area = "kenitra"
+    return l
+
+
+@pytest.mark.parametrize(
+    "title,description,city,hood",
+    [
+        ("Appartement à louer Bir Rami", None, "Kénitra", None),
+        ("Appartement à louer", None, "Kénitra", "Bir Rami"),
+        ("شقة للكراء بئر الرامي", None, "Kénitra", None),
+        ("Appartement à louer Ouled Oujih 2 chambres", None, None, None),
+        ("Appartement à louer Val Fleuri", None, "Kénitra", None),
+        ("Appartement à louer quartier Mimosas", None, "Kénitra", None),
+        ("Appartement à louer La Cigogne", None, None, None),
+        ("Appartement à louer", None, "Kénitra", None),                    # whole city: no district needed
+        ("Appartement à louer", None, None, None),                         # unknown location: keep
+        ("Appartement à louer à Kénitra", None, "Rabat", None),           # alias wins over city field
+        ("Appartement à louer", "À 30 min de Rabat, proche autoroute", "Kénitra", None),
+        ("Appartement à louer Maamora", "Proche de la gare Kénitra ville", None, None),
+    ],
+)
+def test_kenitra_in_area(title, description, city, hood):
+    c = classify(KT(title, description, city, hood))
+    assert c.category == "rental_monthly", c.reasons
+
+
+@pytest.mark.parametrize(
+    "title,description,city,where",
+    [
+        ("Appartement à louer agdal", None, "Rabat", "Rabat"),
+        ("Appartement à louer", None, "Rabat", "Rabat"),
+        ("Appartement à louer Sala Al Jadida", None, "Salé", "Sal"),
+        ("Appartement à louer", None, "Salé", "Sal"),
+        ("Appartement à louer Sidi Slimane", None, None, "Sidi Slimane"),
+        ("Appartement à louer", None, "Sidi Kacem", "Sidi Kacem"),
+        ("Appartement à louer Mehdia plage", None, None, "Mehdia"),
+        ("Appartement à louer", None, "Mehdia", "Mehdia"),
+        ("Appartement à louer Sidi Taibi", None, None, "Sidi Taibi"),
+    ],
+)
+def test_kenitra_out_of_area(title, description, city, where):
+    c = classify(KT(title, description, city))
+    assert c.category == "out_of_area", c.reasons
+    assert where in c.reasons[0] and "outside Kénitra city" in c.reasons[0], c.reasons
+
+
+def test_mehdia_reason_wording():
+    c = classify(KT("Appartement à louer Mehdia plage"))
+    assert c.reasons[0] == "Located in Mehdia, outside Kénitra city"
+
+
+def test_sala_area_kenitra_listing_still_out_of_area():
+    c = classify(AT("Appartement à louer Bir Rami", None, "Kénitra"))
+    assert c.category == "out_of_area" and "not Sala Al Jadida" in c.reasons[0], c.reasons
+
+
+def test_sala_row_unchanged_by_kenitra():
+    assert classify(AT("Appartement à louer", None, "Salé", "Sala El Jadida", "avito")).category == "rental_monthly"
+    assert classify(AT("Appartement à louer à Tabriquet", None, "Salé")).category == "out_of_area"
+
+
+@pytest.mark.parametrize("title", ["شقة الضحى طريق القنيطرة", "Appartement à louer route de Kénitra"])
+def test_road_named_after_a_city_is_not_that_city(title):
+    # "طريق القنيطرة" / "route de Kénitra" is a road in Salé, not a location in Kénitra
+    assert classify(AT(title, None, "Salé")).category != "out_of_area"
