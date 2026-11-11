@@ -1,0 +1,149 @@
+"""FastAPI backend: JSON API + the layout-A page."""
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
+from pydantic import BaseModel
+
+from .. import storage
+from ..models import CATEGORIES, HIDDEN_KINDS, SOURCES, ListingFilter, ListingRow
+
+NEW_WITHIN = timedelta(hours=24)
+
+
+class OverrideBody(BaseModel):
+    category: str | None = None
+
+
+class ScrapeBody(BaseModel):
+    sources: list[str] | None = None
+
+
+def _iso(dt: datetime | None) -> str | None:
+    return dt.isoformat() if dt else None
+
+
+def listing_json(r: ListingRow, now: datetime) -> dict[str, Any]:
+    return {
+        "id": r.id,
+        "title": r.title,
+        "url": r.url,
+        "price_mad": r.price_mad,
+        "price_period": r.price_period,
+        "effective_rooms": r.effective_rooms,
+        "rooms_pieces": r.rooms_pieces,
+        "bedrooms": r.bedrooms,
+        "surface_m2": r.surface_m2,
+        "furnished": r.furnished,
+        "neighbourhood": r.neighbourhood,
+        "city": r.city,
+        "source": r.source,
+        "photos": r.photos,
+        "first_seen": _iso(r.first_seen),
+        "posted_at": _iso(r.posted_at),
+        "is_new": r.first_seen >= now - NEW_WITHIN,
+        "category": r.category,
+        "override_category": r.override_category,
+        "effective_category": r.effective_category,
+        "reasons": r.reasons,
+        "hidden_kind": r.hidden_kind,
+    }
+
+
+def _bool(v: str | None) -> bool | None:
+    if v is None or v == "" or v.lower() in ("any", "either"):
+        return None
+    if v.lower() in ("true", "1", "yes"):
+        return True
+    if v.lower() in ("false", "0", "no"):
+        return False
+    raise HTTPException(422, f"furnished must be true/false, got {v!r}")
+
+
+def create_app(db_path: Path, scrape_trigger: Callable[[list[str]], None] | None = None) -> FastAPI:
+    """Build the app. `scrape_trigger(sources)` runs as a background task after the 202 is sent."""
+    app = FastAPI(title="Apartment Hunter")
+    db_path = Path(db_path)
+
+    @contextmanager
+    def db() -> Iterator:
+        conn = storage.connect(db_path)
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    @app.get("/api/listings")
+    def listings(
+        area: str | None = None,
+        neighbourhood: str | None = None,
+        min_price: int | None = None,
+        max_price: int | None = None,
+        min_rooms: int | None = 2,
+        min_surface: int | None = None,
+        furnished: str | None = None,
+        sources: str | None = None,
+        posted_within_days: int | None = None,
+        show: str = "visible",
+    ):
+        if show != "visible" and show not in HIDDEN_KINDS:
+            raise HTTPException(422, f"show must be 'visible' or one of {HIDDEN_KINDS}")
+        srcs = tuple(s for s in (sources or ",".join(SOURCES)).split(",") if s)
+        if any(s not in SOURCES for s in srcs):
+            raise HTTPException(422, f"sources must be among {SOURCES}")
+        hoods = [h.strip() for h in (neighbourhood or "").split(",") if h.strip()] or [None]
+        now = datetime.now()
+        rows: dict[int, ListingRow] = {}
+        counts = {k: 0 for k in HIDDEN_KINDS}
+        with db() as conn:
+            for hood in hoods:  # neighbourhoods are disjoint, so per-hood counts add up
+                f = ListingFilter(
+                    area=area or None, neighbourhood=hood, min_price=min_price, max_price=max_price,
+                    min_rooms=min_rooms or None, min_surface=min_surface, furnished=_bool(furnished),
+                    sources=srcs, posted_within_days=posted_within_days, show=show,
+                )
+                found, c = storage.query(conn, f, now)
+                rows.update((r.id, r) for r in found)
+                for k, v in c.items():
+                    counts[k] += v
+        ordered = sorted(rows.values(), key=lambda r: (r.posted_at or r.first_seen, r.id), reverse=True)
+        return {"listings": [listing_json(r, now) for r in ordered], "hidden_counts": counts}
+
+    @app.get("/api/neighbourhoods")
+    def neighbourhoods(area: str | None = None):
+        with db() as conn:
+            return storage.neighbourhoods(conn, area)
+
+    @app.post("/api/listings/{listing_id}/override")
+    def override(listing_id: int, body: OverrideBody):
+        if body.category is not None and body.category not in CATEGORIES:
+            raise HTTPException(422, f"category must be one of {CATEGORIES} or null")
+        with db() as conn:
+            if storage.get_row(conn, listing_id) is None:
+                raise HTTPException(404, "listing not found")
+            storage.set_override(conn, listing_id, body.category)  # type: ignore[arg-type]
+            return listing_json(storage.get_row(conn, listing_id), datetime.now())
+
+    @app.post("/api/scrape", status_code=202)
+    def scrape(body: ScrapeBody, background: BackgroundTasks):
+        srcs = body.sources or list(SOURCES)
+        if any(s not in SOURCES for s in srcs):
+            raise HTTPException(422, f"sources must be among {SOURCES}")
+        if scrape_trigger is not None:
+            background.add_task(scrape_trigger, srcs)
+        return {"started": srcs}
+
+    @app.get("/api/status")
+    def status():
+        with db() as conn:
+            runs = storage.last_runs(conn)
+        fb = [r for r in runs if r["source"] == "facebook"]
+        latest_fb = max(fb, key=lambda r: r["finished_at"]) if fb else None
+        return {"runs": runs, "facebook_login_required": bool(latest_fb and latest_fb["status"] == "login_required")}
+
+    return app
