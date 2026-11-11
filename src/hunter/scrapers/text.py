@@ -22,8 +22,10 @@ _BEDROOMS = re.compile(
     r"(?<!\d)([1-9])\s*(?:chambres?\b|ch\b|bedrooms?\b|beds?\b|غرف|غرفة|bit\b|byout\b|biyout\b|byot\b)"
 )
 _PIECES = re.compile(r"(?<!\d)([1-9])\s*pieces?\b")
-_UNFURNISHED = re.compile(r"non[\s-]*meubl|غير مفروش|unfurnished|ghir mfrou")
-_FURNISHED = re.compile(r"meubl|مفروش|furnished|mfrou?ch")
+_UNFURNISHED = re.compile(
+    r"non[\s-]*meubl|sans meubl|\bvide\b|غير مفروش|بدون اثاث|unfurnished|ghir m[ae]?frou|bla (?:l)?ftat|bdoun l?atat"
+)
+_FURNISHED = re.compile(r"meubl|مفروش|furnished|m[ae]?frou?ch")
 
 # canonical name (Avito's spelling, so filters merge across sources) -> patterns on normalized text
 NEIGHBOURHOODS: dict[str, re.Pattern] = {

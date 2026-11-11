@@ -195,3 +195,31 @@ def test_dom_card_multiline_title_keeps_location_last():
     [l] = parse_search_html(html, "a")
     assert l.title == "Appartement à louer (Bla frach)"
     assert l.city == "Salé" and l.price_mad == 3000
+
+
+import pytest
+
+from hunter.scrapers.facebook import _from_card
+
+
+@pytest.mark.parametrize(
+    "lines,title,price,city",
+    [
+        (["MAD4,000", "Appartement 4000dh Sala Jadida", "Salé"], "Appartement 4000dh Sala Jadida", 4000, "Salé"),
+        (["MAD3,500", "MAD4,000", "Appartement", "Salé"], "Appartement", 3500, "Salé"),  # struck-through old price
+        (["Free", "Appartement en location", "Salé"], "Appartement en location", None, "Salé"),
+        (["Free", "MAD340,000", "سيدي علال شقة", "Salé"], "سيدي علال شقة", 340000, "Salé"),
+        (["Madinat Al Irfane 2 chambres", "Rabat, Morocco"], "Madinat Al Irfane 2 chambres", None, "Rabat"),
+        (["Prix réduit", "MAD3,000", "Appartement", "Salé"], "Appartement", 3000, "Salé"),
+        (["3 500 MAD", "Appartement a louer 7000 dhs", "Salé"], "Appartement a louer 7000 dhs", 3500, "Salé"),
+    ],
+)
+def test_dom_card_price_and_title_lines(lines, title, price, city):
+    l = _from_card("1", lines, None, "a")
+    assert (l.title, l.price_mad, l.city) == (title, price, city)
+
+
+def test_search_page_with_no_listings_is_an_error_not_ok():
+    s, _ = _scraper(FakeBrowser(pages={SEARCH_URL: '<html><script>{"USER_ID":"100000000000000"}</script></html>'}))
+    result = s.scrape(AREA)
+    assert result.status == "error" and "no listings" in result.error

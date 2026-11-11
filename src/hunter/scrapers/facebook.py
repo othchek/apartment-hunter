@@ -124,11 +124,22 @@ def _price(d: dict) -> int | None:
     return v or None  # MAD0 = "price on request"
 
 
+_PRICE_LINE = re.compile(r"^(?:(?:mad|dhs?)\s*)?(\d[\d\s.,\u00a0\u202f]*)(?:\s*(?:mad|dhs?))?$", re.I)
+_FREE_LINE = re.compile(r"^(?:free|gratuit|gratuite|مجاني|مجانا)$", re.I)
+
+
+def _is_price_line(s: str) -> bool:
+    s = s.strip()
+    return bool(_FREE_LINE.match(s)) or (bool(_PRICE_LINE.match(s)) and bool(re.search(r"mad|dh", s, re.I)))
+
+
 def _price_text(s: str | None) -> int | None:
-    if not s or "MAD" not in s.upper() and "DH" not in s.upper():
+    """Amount from a whole price line ("MAD5,000", "3 500 MAD"); "Free" and anything else -> None."""
+    if not s or not _is_price_line(s) or _FREE_LINE.match(s.strip()):
         return None
-    digits = re.sub(r"[^\d]", "", s)
-    return int(digits) if digits else None
+    v = re.sub(r"[.,]\d{2}$", "", _PRICE_LINE.match(s.strip()).group(1).strip())  # drop decimals
+    digits = re.sub(r"\D", "", v)
+    return int(digits) or None if digits else None
 
 
 def _city(d: dict) -> str | None:
@@ -181,11 +192,15 @@ def _from_json(d: dict, area: str) -> RawListing:
 def _from_card(item_id: str, lines: list[str], img: str | None, area: str) -> RawListing | None:
     lines = [x for x in lines if x.strip().lower() not in _BADGES]
     price = None
-    if lines and _price_text(lines[0]) is not None:
-        price = _price_text(lines.pop(0)) or None
-        # a struck-through old price may follow
-        while lines and _price_text(lines[0]) is not None:
-            lines.pop(0)
+    # the price is the first or second line (an unknown badge may come first)
+    i = next((i for i, x in enumerate(lines[:2]) if _is_price_line(x)), None)
+    if i is not None:
+        lines = lines[i:]
+        price = _price_text(lines.pop(0))
+        # a struck-through old price may follow; if the current one is "Free"/0, it's the real figure
+        if lines and _is_price_line(lines[0]):
+            old = _price_text(lines.pop(0))
+            price = price or old
     if not lines:
         return None
     # last line is the location; anything between price and location is the (wrapped) title
@@ -326,6 +341,9 @@ class FacebookScraper:
                 return ScrapeResult([], "login_required", f"Facebook login wall at {final}")
             for l in parse_search_html(html, area.slug):
                 found[l.source_id] = l
+            if not found:
+                # soft block or layout change: an "ok" run with nothing seen would mark everything stale
+                return ScrapeResult([], "error", f"search page had no listings ({final})")
             todo = [l for l in found.values() if l.source_id not in self.known_ids][: self.max_details]
             for l in todo:
                 self.sleep(random.uniform(*self.delay))

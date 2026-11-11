@@ -55,3 +55,11 @@ def test_extract_furnished(text, expected):
 )
 def test_extract_neighbourhood(text, expected):
     assert extract_neighbourhood(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [("cuisine équipée, sans meubles", False), ("appartement vide", False), ("شقة بدون أثاث", False), ("appart mafrouch", True)],
+)
+def test_extract_furnished_negations_and_spellings(text, expected):
+    assert extract_furnished(text) == expected
