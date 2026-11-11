@@ -7,13 +7,18 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from .. import storage
+from ..config import AREAS
 from ..models import CATEGORIES, HIDDEN_KINDS, SOURCES, ListingFilter, ListingRow
 
 NEW_WITHIN = timedelta(hours=24)
+WEB_DIR = Path(__file__).parent
 
 
 class OverrideBody(BaseModel):
@@ -77,6 +82,18 @@ def create_app(db_path: Path, scrape_trigger: Callable[[list[str]], None] | None
             yield conn
         finally:
             conn.close()
+
+    app.mount("/static", StaticFiles(directory=WEB_DIR / "static"), name="static")
+    templates = Jinja2Templates(directory=WEB_DIR / "templates")
+
+    @app.get("/", response_class=HTMLResponse)
+    def index(request: Request):
+        area = next(iter(AREAS.values()))
+        version = int(max(p.stat().st_mtime for p in (WEB_DIR / "static").iterdir()))
+        return templates.TemplateResponse(
+            request, "index.html",
+            {"area": area, "areas": list(AREAS.values()), "version": version},
+        )
 
     @app.get("/api/listings")
     def listings(
