@@ -63,6 +63,17 @@ DEMO = [
 ]
 
 
+# later scrapes saw a lower price
+PRICE_DROPS = {"a102": 6000, "a109": 10200, "f202": 5600}
+# the user's own marks: (status, note)
+MY_MARKS = {
+    "a103": ("favourite", "Owner speaks Arabic only — call after 6 pm"),
+    "a105": ("favourite", None),
+    "f201": ("contacted", "Visit Thursday 17:00, ask about the deposit"),
+    "a104": ("not_interested", None),
+}
+
+
 def seed(path: Path) -> None:
     if path.exists():
         path.unlink()
@@ -77,10 +88,17 @@ def seed(path: Path) -> None:
             rooms_pieces=pieces, bedrooms=bed, surface_m2=m2, furnished=furn, photos=pic(sid, nph),
         )
         storage.upsert_listings(conn, [l], now - timedelta(hours=hours))
+        if sid in PRICE_DROPS:  # the landlord lowered the price on a later scrape
+            l.price_mad = PRICE_DROPS[sid]
+            storage.upsert_listings(conn, [l], now - timedelta(hours=max(hours - 30, 1) if hours > 31 else hours / 2))
     for r in storage.all_rows(conn):
         storage.set_classification(conn, r.id, classify(r))
     for dup, orig in find_duplicates(storage.all_rows(conn)).items():
         storage.set_duplicate_of(conn, dup, orig)
+    by_sid = {r.source_id: r.id for r in storage.all_rows(conn)}
+    for sid, (status, note) in MY_MARKS.items():
+        storage.set_user_status(conn, by_sid[sid], status)
+        storage.set_note(conn, by_sid[sid], note)
     for src in ("avito", "facebook"):
         ids = {d[1] for d in DEMO if d[0] == src}
         storage.record_run(conn, src, AREA, "ok", ids, now - timedelta(minutes=40 if src == "avito" else 190))

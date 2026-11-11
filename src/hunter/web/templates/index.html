@@ -33,6 +33,14 @@
         </button>
       </header>
 
+      <section class="my-list" id="my-list" aria-label="My list">
+        <div class="field-head"><span class="label">My list</span></div>
+        <div class="my-pills">
+          <button type="button" class="my-pill fav" data-status="favourite" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg><span>Favourites</span><span class="n">0</span></button>
+          <button type="button" class="my-pill contact" data-status="contacted" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="M5 4h3.5l1.7 4.3-2.2 1.4a11 11 0 0 0 6.3 6.3l1.4-2.2L20 15.5V19a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/></svg><span>Contacted</span><span class="n">0</span></button>
+        </div>
+      </section>
+
       <form id="filters" autocomplete="off" data-area="{{ area.slug }}">
         <section class="field">
           <div class="field-head"><label for="min_price">Monthly rent</label><span class="unit">MAD</span></div>
@@ -135,6 +143,9 @@
           <h2 id="result-title">Listings</h2>
           <p id="result-sub" class="muted"></p>
         </div>
+        <button type="button" class="chip-toggle" id="drops-chip" aria-pressed="false" title="Only listings whose price went down">
+          <svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg><span>Price drops</span><span class="n"></span>
+        </button>
         <button class="btn primary" id="refresh">
           <svg class="i spin-target" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v4.5h-4.5"/></svg>
           <span>Refresh now</span>
@@ -172,6 +183,21 @@
       <div class="body">
         <a class="title" target="_blank" rel="noopener noreferrer"></a>
         <ul class="facts"></ul>
+        <p class="note-line" hidden><svg class="i" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg><span></span></p>
+        <div class="note-editor" hidden>
+          <textarea rows="3" maxlength="1000" placeholder="Visit on Thursday, ask about the deposit…" aria-label="Note"></textarea>
+          <div class="note-actions">
+            <span class="muted small note-count"></span>
+            <button type="button" class="link-btn note-cancel">Cancel</button>
+            <button type="button" class="btn small-btn primary note-save">Save</button>
+          </div>
+        </div>
+        <div class="actions">
+          <button type="button" class="act fav" data-status="favourite" aria-pressed="false" aria-label="Favourite" title="Favourite"><svg class="i" viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg></button>
+          <button type="button" class="act contact" data-status="contacted" aria-pressed="false" aria-label="Contacted" title="Contacted"><svg class="i" viewBox="0 0 24 24"><path d="M5 4h3.5l1.7 4.3-2.2 1.4a11 11 0 0 0 6.3 6.3l1.4-2.2L20 15.5V19a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/></svg></button>
+          <button type="button" class="act nope" data-status="not_interested" aria-pressed="false" aria-label="Not interested" title="Not interested — hide it"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m9 9 6 6M15 9l-6 6"/></svg></button>
+          <button type="button" class="link-btn add-note"><svg class="i" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg><span>Add note</span></button>
+        </div>
         <div class="foot">
           <span class="place"><svg class="i" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span></span></span>
           <span class="age"></span>

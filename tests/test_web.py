@@ -253,3 +253,97 @@ def test_page_renders_furnishing_divider(tmp_path):
 def test_page_has_out_of_area_label(tmp_path):
     js = TestClient(create_app(tmp_path / "w.db")).get("/static/app.js").text
     assert "out_of_area:" in js and "Outside Sala Al Jadida" in js
+
+
+# --- user tracking (supervisor fix 6) ---------------------------------------------
+
+@pytest.fixture
+def track(tmp_path):
+    path = tmp_path / "t.db"
+    conn = storage.connect(path)
+    spec = [("a", "Appartement A", 5000, 2), ("b", "Appartement B", 6000, 3), ("s", "Studio S", 3000, 0),
+            ("x", "Appartement vendu X", 900000, 2)]
+    ids = {}
+    for sid, title, price, bed in spec:
+        (i,) = storage.upsert_listings(conn, [raw(sid, title, price, bedrooms=bed)], NOW - timedelta(days=2))
+        storage.set_classification(conn, i, Classification("sale" if sid == "x" else "rental_monthly", ["r"]))
+        ids[sid] = i
+    # price drop on A: 5000 -> 4500
+    storage.upsert_listings(conn, [raw("a", "Appartement A", 4500, bedrooms=2)], NOW - timedelta(days=1))
+    conn.close()
+    return TestClient(create_app(path)), ids
+
+
+def _get(c, i, **params):
+    return next(l for l in c.get("/api/listings", params=params).json()["listings"] if l["id"] == i)
+
+
+def test_listing_json_has_tracking_fields(track):
+    c, ids = track
+    a = _get(c, ids["a"])
+    assert a["price_mad"] == 4500 and a["prev_price"] == 5000 and a["price_drop"] == 500
+    assert a["price_changed_at"] and a["user_status"] is None and a["note"] is None
+    assert _get(c, ids["b"])["price_drop"] is None
+
+
+def test_status_round_trip_and_errors(track):
+    c, ids = track
+    r = c.post(f"/api/listings/{ids['b']}/status", json={"status": "favourite"})
+    assert r.status_code == 200 and r.json()["user_status"] == "favourite"
+    assert c.post(f"/api/listings/{ids['b']}/status", json={"status": "loved"}).status_code == 422
+    assert c.post("/api/listings/99999/status", json={"status": "favourite"}).status_code == 404
+    assert c.post(f"/api/listings/{ids['b']}/status", json={"status": None}).json()["user_status"] is None
+
+
+def test_not_interested_is_hidden_and_listed_in_its_view(track):
+    c, ids = track
+    c.post(f"/api/listings/{ids['a']}/status", json={"status": "not_interested"})
+    body = c.get("/api/listings").json()
+    assert ids["a"] not in [l["id"] for l in body["listings"]]
+    assert body["hidden_counts"]["not_interested"] == 1
+    assert [l["id"] for l in c.get("/api/listings", params={"show": "not_interested"}).json()["listings"]] == [ids["a"]]
+
+
+def test_note_round_trip_limits(track):
+    c, ids = track
+    r = c.post(f"/api/listings/{ids['a']}/note", json={"note": "  Called Monday, visit Thursday  "})
+    assert r.status_code == 200 and r.json()["note"] == "Called Monday, visit Thursday"
+    assert c.post(f"/api/listings/{ids['a']}/note", json={"note": "x" * 1001}).status_code == 422
+    assert c.post(f"/api/listings/{ids['a']}/note", json={"note": "x" * 1000}).status_code == 200
+    assert c.post(f"/api/listings/{ids['a']}/note", json={"note": None}).json()["note"] is None
+    assert c.post("/api/listings/99999/note", json={"note": "hi"}).status_code == 404
+
+
+def test_price_history(track):
+    c, ids = track
+    h = c.get(f"/api/listings/{ids['a']}/history").json()
+    assert [p["price"] for p in h] == [5000, 4500] and all("seen_at" in p for p in h)
+    assert c.get("/api/listings/99999/history").status_code == 404
+
+
+def test_user_status_views_and_my_counts(track):
+    c, ids = track
+    c.post(f"/api/listings/{ids['s']}/status", json={"status": "favourite"})   # studio: below default 2+ rooms
+    c.post(f"/api/listings/{ids['x']}/status", json={"status": "favourite"})   # auto-hidden as sale
+    c.post(f"/api/listings/{ids['b']}/status", json={"status": "contacted"})
+    body = c.get("/api/listings").json()
+    assert body["my_counts"] == {"favourite": 2, "contacted": 1}
+    fav = {l["id"] for l in c.get("/api/listings", params={"user_status": "favourite"}).json()["listings"]}
+    assert fav == {ids["s"], ids["x"]}   # My list ignores sidebar filters and auto-hiding
+    mine = {l["id"] for l in c.get("/api/listings", params={"user_status": "mine"}).json()["listings"]}
+    assert mine == {ids["s"], ids["x"], ids["b"]}
+    assert c.get("/api/listings", params={"user_status": "nope"}).status_code == 422
+
+
+def test_my_counts_ignore_filters(track):
+    c, ids = track
+    c.post(f"/api/listings/{ids['b']}/status", json={"status": "favourite"})
+    assert c.get("/api/listings", params={"max_price": 100}).json()["my_counts"] == {"favourite": 1, "contacted": 0}
+
+
+def test_page_has_tracking_ui(tmp_path):
+    js = TestClient(create_app(tmp_path / "w.db")).get("/static/app.js").text
+    html = TestClient(create_app(tmp_path / "w.db")).get("/").text
+    for s in ("not_interested:", "Not interested", "/status", "/note", "Price drops"):
+        assert s in js, s
+    assert 'id="my-list"' in html and 'id="drops-chip"' in html
