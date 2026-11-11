@@ -25,13 +25,19 @@
           <h1>Apartment <em>Hunter</em></h1>
           <p class="area">
             <svg class="i" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
-            <span>{{ area.label }}<span class="area-city">, {{ area.city }}</span></span>
+            <span><span id="area-name">{{ area.label }}</span><span class="area-city" id="area-city">, {{ area.city }}</span></span>
           </p>
         </div>
         <button class="icon-btn close-drawer" id="close-drawer" aria-label="Close filters">
           <svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
         </button>
       </header>
+
+      <div class="area-switch" id="area-switch" role="radiogroup" aria-label="Area">
+        {% for a in areas %}<button type="button" role="radio" data-area="{{ a.slug }}" data-label="{{ a.label }}"
+          data-city="{{ a.city }}" data-scope="{{ a.scope }}" aria-checked="{{ 'true' if loop.first else 'false' }}"
+          title="{{ a.label }}{% if a.scope == 'city' %} (whole city){% else %}, {{ a.city }}{% endif %}">{{ a.label }}</button>{% endfor %}
+      </div>
 
       <section class="my-list" id="my-list" aria-label="My list">
         <div class="field-head"><span class="label">My list</span></div>
@@ -211,7 +217,7 @@
     </article>
   </template>
 
-  <script>window.HUNTER = {{ {"area": area.slug, "areaLabel": area.label} | tojson }};</script>
+  <script>window.HUNTER = {{ {"area": area.slug, "areaLabel": area.label, "areas": areas | map(attribute="slug") | list} | tojson }};</script>
   <script src="/static/app.js?v={{ version }}" defer></script>
 </body>
 </html>

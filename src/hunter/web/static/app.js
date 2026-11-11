@@ -4,7 +4,7 @@
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
-  const AREA = window.HUNTER?.area || "";
+  const DEFAULT_AREA = window.HUNTER?.area || "";
 
   const KIND_LABELS = {
     not_interested: "Not interested",
@@ -30,8 +30,9 @@
     unknown: "Not sure",
   };
   const HIDDEN_CATEGORIES = ["sale", "short_term", "room_or_shared", "house_villa", "wanted", "not_apartment", "out_of_area"];
-  const DEFAULTS = { min_rooms: "2", sources: "avito,facebook", show: "visible" };
-  const FIELDS = ["min_price", "max_price", "min_rooms", "min_surface", "furnished", "neighbourhood", "sources", "posted_within_days", "show", "user_status"];
+  const DEFAULTS = { area: DEFAULT_AREA, min_rooms: "2", sources: "avito,facebook", show: "visible" };
+  const FIELDS = ["min_price", "max_price", "min_rooms", "min_surface", "furnished", "neighbourhood", "sources", "posted_within_days", "show", "user_status", "area"];
+  const NOT_FILTERS = ["show", "user_status", "area"];  // view state, not sidebar filters
   const MY_LABELS = { favourite: "Favourites", contacted: "Contacted" };
   const STATUS_LABELS = { favourite: "Favourite", contacted: "Contacted", not_interested: "Not interested" };
 
@@ -60,7 +61,7 @@
     history.replaceState(null, "", s ? `?${s}` : location.pathname);
   }
   function apiParams() {
-    const q = new URLSearchParams({ area: AREA });
+    const q = new URLSearchParams();
     for (const f of FIELDS) {
       const v = state[f] ?? "";
       if (v !== "") q.set(f, v);
@@ -69,7 +70,7 @@
     return q;
   }
   const activeFilterCount = () =>
-    FIELDS.filter((f) => f !== "show" && f !== "user_status" && (state[f] ?? "") !== (DEFAULTS[f] ?? "")).length;
+    FIELDS.filter((f) => !NOT_FILTERS.includes(f) && (state[f] ?? "") !== (DEFAULTS[f] ?? "")).length;
 
   // ------------------------------------------------------------------ formatting
   const nf = new Intl.NumberFormat("fr-FR");
@@ -154,12 +155,38 @@
   });
   $("#hoods-clear").addEventListener("click", () => { state.neighbourhood = ""; changed(); });
   function resetFilters() {
-    for (const f of FIELDS) if (f !== "show") state[f] = DEFAULTS[f] ?? "";
+    for (const f of FIELDS) if (!NOT_FILTERS.includes(f)) state[f] = DEFAULTS[f] ?? "";
     changed();
   }
   $("#reset").addEventListener("click", resetFilters);
   $("#empty-reset").addEventListener("click", resetFilters);
   $("#back-to-visible").addEventListener("click", () => { state.show = "visible"; state.user_status = ""; changed(); });
+
+  // Area switch: neighbourhoods differ per area, so the neighbourhood filter resets
+  const areaButtons = () => $$("#area-switch [data-area]");
+  function syncArea() {
+    const known = areaButtons().map((b) => b.dataset.area);
+    if (!known.includes(state.area)) state.area = DEFAULT_AREA;
+    const b = areaButtons().find((x) => x.dataset.area === state.area);
+    for (const x of areaButtons()) x.setAttribute("aria-checked", String(x === b));
+    if (!b) return;
+    const { label, city, scope } = b.dataset;
+    $("#area-name").textContent = label;
+    $("#area-city").textContent = scope === "city" ? " · whole city" : `, ${city}`;
+    document.title = `Apartment Hunter · ${label}`;
+    KIND_LABELS.out_of_area = `Outside ${label}`;
+    CATEGORY_LABELS.out_of_area = `Outside ${label}`;
+  }
+  $("#area-switch").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-area]");
+    if (!b || b.dataset.area === state.area) return;
+    state.area = b.dataset.area;
+    state.neighbourhood = "";
+    if (state.show !== "visible") state.show = "visible";
+    syncArea();
+    changed();
+    loadHoods();
+  });
 
   // My list chips: switch user_status; clicking the active one clears it
   $("#my-list").addEventListener("click", (e) => {
@@ -180,7 +207,7 @@
   async function loadHoods() {
     const box = $("#hoods");
     try {
-      const hoods = await (await fetch(`/api/neighbourhoods?area=${encodeURIComponent(AREA)}`)).json();
+      const hoods = await (await fetch(`/api/neighbourhoods?area=${encodeURIComponent(state.area)}`)).json();
       box.replaceChildren(...hoods.map((h) => {
         const b = document.createElement("button");
         b.type = "button"; b.className = "pill"; b.dataset.value = h; b.textContent = h;
@@ -372,6 +399,7 @@
     if (l.hidden_kind) badges.append(badge(KIND_LABELS[l.hidden_kind] || l.hidden_kind, "cat", { title: `Why: ${CATEGORY_LABELS[l.effective_category]}`, reasons: l.reasons }));
     else if (l.effective_category === "unknown") badges.append(badge("Check", "check cat", { title: "Couldn't tell if this is a monthly rental", reasons: l.reasons }));
     if (l.override_category) badges.append(badge("Corrected", "override", { title: `You marked this as: ${CATEGORY_LABELS[l.override_category]}`, reasons: [] }));
+    if (state.user_status && l.area_label) badges.append(badge(l.area_label, "area-tag"));
     if (l.price_drop) {
       const when = l.price_changed_at ? new Date(l.price_changed_at).toLocaleDateString() : "";
       badges.append(badge(`↓ ${fmtMAD(l.price_drop)} MAD`, "drop",
@@ -710,10 +738,11 @@
 
   // ------------------------------------------------------------------ boot
   readUrl();
+  syncArea();
   syncForm();
   load();
   loadHoods();
   loadStatus();
   setInterval(() => { if (!document.hidden) loadStatus(); }, 60_000);
-  window.addEventListener("popstate", () => { readUrl(); syncForm(); load(); });
+  window.addEventListener("popstate", () => { readUrl(); syncArea(); syncForm(); load(); loadHoods(); });
 })();

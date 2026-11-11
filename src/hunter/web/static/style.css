@@ -151,6 +151,24 @@ select { appearance: none; padding-right: 32px; cursor: pointer; }
 .link-btn:hover { text-decoration: underline; text-underline-offset: 3px; }
 .reset { align-self: flex-start; }
 
+/* ------------------------------------------------------------ area switch */
+.area-switch {
+  display: flex; padding: 3px; gap: 2px; margin-top: -4px;
+  background: var(--bg-2); border: 1px solid var(--line); border-radius: 12px;
+}
+.area-switch button {
+  flex: 1; min-width: 0; height: 32px; padding: 0 8px; border: 0; border-radius: 9px; background: transparent; cursor: pointer;
+  font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: background .2s var(--ease), color .2s, box-shadow .2s;
+}
+.area-switch button:hover { color: var(--ink); }
+.area-switch button[aria-checked="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm); }
+.area-switch button[aria-checked="true"]::before {
+  content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%;
+  background: var(--accent); vertical-align: 1px;
+}
+.badge.area-tag { background: rgb(15 15 15 / .55); color: #fff; backdrop-filter: blur(8px); text-transform: none; letter-spacing: 0; }
+
 /* ------------------------------------------------------------ my list */
 .my-list { display: flex; flex-direction: column; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .my-pills { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

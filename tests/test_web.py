@@ -347,3 +347,56 @@ def test_page_has_tracking_ui(tmp_path):
     for s in ("not_interested:", "Not interested", "/status", "/note", "Price drops"):
         assert s in js, s
     assert 'id="my-list"' in html and 'id="drops-chip"' in html
+
+
+# --- areas (supervisor fix 7) -------------------------------------------------------
+
+def test_api_areas_lists_config_areas(tmp_path):
+    from hunter.config import AREAS
+    got = TestClient(create_app(tmp_path / "a.db")).get("/api/areas").json()
+    assert [a["slug"] for a in got] == list(AREAS)
+    assert got[0] == {"slug": "sala-al-jadida", "label": "Sala Al Jadida", "city": "Salé", "scope": "district"}
+    assert {"slug": "kenitra", "label": "Kénitra", "city": "Kénitra", "scope": "city"} in got
+
+
+@pytest.fixture
+def two_areas(tmp_path):
+    path = tmp_path / "two.db"
+    conn = storage.connect(path)
+    s = raw("s1", "Appartement Sala", 4500, bedrooms=2)
+    k = raw("k1", "Appartement Kénitra", 3500, bedrooms=2, hood="Bir Rami")
+    k.area = "kenitra"
+    ids = {}
+    for l in (s, k):
+        (i,) = storage.upsert_listings(conn, [l], NOW)
+        storage.set_classification(conn, i, Classification("rental_monthly", ["x"]))
+        ids[l.source_id] = i
+    storage.set_user_status(conn, ids["s1"], "favourite")
+    storage.set_user_status(conn, ids["k1"], "favourite")
+    conn.close()
+    return TestClient(create_app(path)), ids
+
+
+def test_listings_follow_area_and_carry_area_label(two_areas):
+    c, ids = two_areas
+    k = c.get("/api/listings", params={"area": "kenitra"}).json()["listings"]
+    assert [l["id"] for l in k] == [ids["k1"]]
+    assert k[0]["area"] == "kenitra" and k[0]["area_label"] == "Kénitra"
+    assert c.get("/api/neighbourhoods", params={"area": "kenitra"}).json() == ["Bir Rami"]
+
+
+def test_my_list_spans_all_areas(two_areas):
+    c, ids = two_areas
+    body = c.get("/api/listings", params={"area": "kenitra", "user_status": "favourite"}).json()
+    assert {l["id"] for l in body["listings"]} == {ids["s1"], ids["k1"]}
+    assert body["my_counts"]["favourite"] == 2
+
+
+def test_unknown_area_is_422(two_areas):
+    c, _ = two_areas
+    assert c.get("/api/listings", params={"area": "atlantis"}).status_code == 422
+
+
+def test_page_has_area_switch(tmp_path):
+    html = TestClient(create_app(tmp_path / "w.db")).get("/").text
+    assert 'id="area-switch"' in html and 'data-area="kenitra"' in html and 'data-area="sala-al-jadida"' in html
