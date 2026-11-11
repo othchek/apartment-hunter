@@ -8,11 +8,15 @@ from typing import Literal
 Source = Literal["avito", "facebook"]
 SOURCES: tuple[str, ...] = ("avito", "facebook")
 
-Category = Literal["rental_monthly", "sale", "short_term", "room_or_shared", "house_villa", "unknown"]
-CATEGORIES: tuple[str, ...] = ("rental_monthly", "sale", "short_term", "room_or_shared", "house_villa", "unknown")
+Category = Literal["rental_monthly", "sale", "short_term", "room_or_shared", "house_villa", "wanted", "unknown"]
+CATEGORIES: tuple[str, ...] = (
+    "rental_monthly", "sale", "short_term", "room_or_shared", "house_villa", "wanted", "unknown",
+)
 
 # Kinds of hidden listings, in precedence order. Categories not listed here are visible.
-HIDDEN_KINDS: tuple[str, ...] = ("sale", "short_term", "room_or_shared", "house_villa", "duplicate", "stale")
+HIDDEN_KINDS: tuple[str, ...] = (
+    "sale", "short_term", "room_or_shared", "house_villa", "wanted", "duplicate", "stale",
+)
 
 PricePeriod = Literal["month", "day", "week", "total"]
 
