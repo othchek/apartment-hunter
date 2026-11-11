@@ -15,8 +15,12 @@ CATEGORIES: tuple[str, ...] = (
 
 # Kinds of hidden listings, in precedence order. Categories not listed here are visible.
 HIDDEN_KINDS: tuple[str, ...] = (
-    "sale", "short_term", "room_or_shared", "house_villa", "wanted", "not_apartment", "out_of_area", "duplicate", "stale",
+    "not_interested", "sale", "short_term", "room_or_shared", "house_villa", "wanted", "not_apartment", "out_of_area", "duplicate", "stale",
 )
+
+# The user's own marks on a listing ("not_interested" hides it).
+UserStatus = Literal["favourite", "contacted", "not_interested"]
+USER_STATUSES: tuple[str, ...] = ("favourite", "contacted", "not_interested")
 
 PricePeriod = Literal["month", "day", "week", "total"]
 
@@ -69,6 +73,17 @@ class ListingRow(RawListing):
     stale: bool = False
     first_seen: datetime = _EPOCH
     last_seen: datetime = _EPOCH
+    user_status: UserStatus | None = None
+    note: str | None = None
+    prev_price: int | None = None  # price before the last price change
+    price_changed_at: datetime | None = None
+
+    @property
+    def price_drop(self) -> int | None:
+        """MAD the price went down at its last change, or None."""
+        if self.prev_price is not None and self.price_mad is not None and self.price_mad < self.prev_price:
+            return self.prev_price - self.price_mad
+        return None
 
     @property
     def effective_category(self) -> Category:
@@ -84,6 +99,8 @@ class ListingRow(RawListing):
 
     @property
     def hidden_kind(self) -> str | None:
+        if self.user_status == "not_interested":
+            return "not_interested"
         if self.effective_category in HIDDEN_KINDS:
             return self.effective_category
         if self.duplicate_of is not None:
@@ -105,3 +122,4 @@ class ListingFilter:
     sources: tuple[str, ...] = SOURCES
     posted_within_days: int | None = None
     show: str = "visible"  # "visible" or one of HIDDEN_KINDS
+    user_status: str | None = None  # "favourite", "contacted", or "mine" (= either of those)

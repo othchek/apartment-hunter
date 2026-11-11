@@ -15,11 +15,12 @@ from .models import (
     ListingRow,
     RawListing,
     Source,
+    USER_STATUSES,
 )
 
 RAW_FIELDS = [f.name for f in fields(RawListing)]
 _KEY = ("source", "source_id")
-_DT_FIELDS = {"posted_at", "first_seen", "last_seen"}
+_DT_FIELDS = {"posted_at", "first_seen", "last_seen", "price_changed_at"}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS listings (
@@ -47,9 +48,18 @@ CREATE TABLE IF NOT EXISTS listings (
     override_category TEXT,
     duplicate_of INTEGER,
     stale INTEGER NOT NULL DEFAULT 0,
+    user_status TEXT,
+    note TEXT,
+    prev_price INTEGER,
+    price_changed_at TEXT,
     first_seen TEXT NOT NULL,
     last_seen TEXT NOT NULL,
     UNIQUE(source, source_id)
+);
+CREATE TABLE IF NOT EXISTS price_history (
+    listing_id INTEGER NOT NULL,
+    price INTEGER NOT NULL,
+    seen_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -74,7 +84,20 @@ def connect(path: str | Path) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")  # page reads/writes don't block on a running scrape
     conn.execute("PRAGMA busy_timeout=10000")
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
+
+
+# Columns added after the first release: (name, SQL type). Old databases get them on connect.
+_ADDED_COLUMNS = [("user_status", "TEXT"), ("note", "TEXT"), ("prev_price", "INTEGER"), ("price_changed_at", "TEXT")]
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(listings)")}
+    with conn:
+        for name, typ in _ADDED_COLUMNS:
+            if name not in have:
+                conn.execute(f"ALTER TABLE listings ADD COLUMN {name} {typ}")
 
 
 def _enc(name: str, value):
@@ -125,6 +148,8 @@ def upsert_listings(conn: sqlite3.Connection, listings: list[RawListing], now: d
                     f"INSERT INTO listings ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})", vals
                 )
                 new_ids.append(cur.lastrowid)
+                if l.price_mad is not None:
+                    conn.execute("INSERT INTO price_history VALUES (?,?,?)", (cur.lastrowid, l.price_mad, now.isoformat()))
                 continue
             sets, vals, changed = [], [], False
             for n in RAW_FIELDS:
@@ -138,6 +163,12 @@ def upsert_listings(conn: sqlite3.Connection, listings: list[RawListing], now: d
                     changed = True
                 sets.append(f"{n}=?")
                 vals.append(enc)
+            old_price, new_price = existing["price_mad"], l.price_mad
+            if new_price is not None and new_price != old_price:
+                conn.execute("INSERT INTO price_history VALUES (?,?,?)", (existing["id"], new_price, now.isoformat()))
+                if old_price is not None:
+                    sets += ["prev_price=?", "price_changed_at=?"]
+                    vals += [old_price, now.isoformat()]
             sets.append("last_seen=?")
             vals.append(now.isoformat())
             if changed:
@@ -170,6 +201,24 @@ def set_classification(conn: sqlite3.Connection, id: int, c: Classification) -> 
 def set_duplicate_of(conn: sqlite3.Connection, id: int, other: int | None) -> None:
     with conn:
         conn.execute("UPDATE listings SET duplicate_of=? WHERE id=?", (other, id))
+
+
+def set_user_status(conn: sqlite3.Connection, id: int, status: str | None) -> None:
+    if status is not None and status not in USER_STATUSES:
+        raise ValueError(f"status must be one of {USER_STATUSES} or None")
+    with conn:
+        conn.execute("UPDATE listings SET user_status=? WHERE id=?", (status, id))
+
+
+def set_note(conn: sqlite3.Connection, id: int, note: str | None) -> None:
+    note = (note or "").strip() or None
+    with conn:
+        conn.execute("UPDATE listings SET note=? WHERE id=?", (note, id))
+
+
+def price_history(conn: sqlite3.Connection, id: int) -> list[tuple[int, datetime]]:
+    rows = conn.execute("SELECT price, seen_at FROM price_history WHERE listing_id=? ORDER BY seen_at", (id,))
+    return [(r["price"], datetime.fromisoformat(r["seen_at"])) for r in rows]
 
 
 def set_override(conn: sqlite3.Connection, id: int, category: Category | None) -> None:
@@ -216,6 +265,11 @@ def last_runs(conn: sqlite3.Connection) -> list[dict]:
 
 
 def _matches(r: ListingRow, f: ListingFilter, now: datetime) -> bool:
+    if f.user_status == "mine":
+        if r.user_status not in ("favourite", "contacted"):
+            return False
+    elif f.user_status and r.user_status != f.user_status:
+        return False
     if f.area and r.area != f.area:
         return False
     if f.neighbourhood and (r.neighbourhood or "").lower() != f.neighbourhood.lower():
