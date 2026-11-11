@@ -47,7 +47,13 @@ AREAS: dict[str, Area] = {
         city="Kénitra",
         scope="city",
         aliases=("kenitra", "knitra", "qnitra", "kenitra ville", "القنيطرة", "قنيطرة"),
-        avito_url="",  # TODO scrapers: Kénitra apartments-for-rent search URL
-        facebook_url="",  # TODO scrapers: Kénitra Marketplace propertyrentals URL
+        # city-wide; the ASCII slug matters ("k%C3%A9nitra" silently falls back to all of Morocco)
+        avito_url="https://www.avito.ma/fr/kenitra/appartements-%C3%A0_louer",
+        # Kénitra's FB location id, centred on the city (OSM bbox centre) with 7 km radius: whole city.
+        # FB echoes buyLocation 34.25,-6.5833 / radius 7000; recon: 49/54 cards Kenitra, 5 Mehdia, 0 Rabat/Salé.
+        facebook_url=(
+            "https://www.facebook.com/marketplace/110671262287922/propertyrentals"
+            "?latitude=34.256&longitude=-6.582&radius=7&sortBy=creation_time_descend&exact=false"
+        ),
     ),
 }

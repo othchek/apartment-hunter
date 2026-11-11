@@ -153,3 +153,21 @@ def test_furnished_falls_back_to_text_when_flag_absent():
     assert _furnished([], "Appartement à louer", "Appartement non meublé, 2 chambres") is False
     assert _furnished(None, "Appartement à louer", "2 chambres, salon") is None
     assert _furnished([{"key": "furnished", "value": True}], "Appartement vide", None) is True
+
+
+# ---------------------------------------------------------------- Kénitra (whole city)
+
+KENITRA = AREAS["kenitra"]
+
+
+def test_kenitra_has_city_wide_avito_url():
+    assert KENITRA.avito_url == "https://www.avito.ma/fr/kenitra/appartements-%C3%A0_louer"
+
+
+def test_parse_kenitra_search_page():
+    html = (FIX / "search_kenitra.html").read_text()
+    listings, next_url = parse_search_page(html, "kenitra")
+    assert len(listings) == 35
+    assert all(l.city == "Kénitra" and l.area == "kenitra" for l in listings)
+    assert sum(1 for l in listings if l.neighbourhood) > 20  # Centre, Maamora, Mimosas...
+    assert next_url == "https://www.avito.ma/fr/kenitra/appartements-%C3%A0_louer?o=2"

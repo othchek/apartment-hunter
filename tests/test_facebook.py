@@ -266,3 +266,40 @@ def test_scrape_spends_detail_budget_on_alias_mentions_first():
     cards = {l.source_id: l for l in parse_search_html(SCROLLED, "x")}
     visited = [cards[u.split("/")[-2]] for u in fb.detail_urls]
     assert len(visited) == 3 and all(detail_priority(l, AREA) == 0 for l in visited)
+
+
+# ---------------------------------------------------------------- Kénitra (whole city)
+
+KENITRA = AREAS["kenitra"]
+SEARCH_KENITRA = (FIX / "search_kenitra.html").read_text()
+
+
+def test_kenitra_facebook_url_is_city_wide():
+    assert KENITRA.facebook_url.startswith("https://www.facebook.com/marketplace/110671262287922/propertyrentals?")
+    assert "latitude=34.256&longitude=-6.582&radius=7" in KENITRA.facebook_url
+    assert "sortBy=creation_time_descend" in KENITRA.facebook_url
+
+
+def test_detail_priority_is_driven_by_the_area_not_hardcoded_to_sale():
+    def card(title, city):
+        return RawListing(source="facebook", source_id="1", area="kenitra", url="u", title=title, city=city)
+
+    # FB writes the city without the accent: "Kenitra" must still equal area.city "Kénitra"
+    assert detail_priority(card("Appartement à louer", "Kenitra"), KENITRA) is not None
+    assert detail_priority(card("شقة للكراء القنيطرة", None), KENITRA) == 0
+    assert detail_priority(card("Appartement à louer", "Mehdia"), KENITRA) is None
+    assert detail_priority(card("Appartement à louer", "Salé"), KENITRA) is None
+    # and the other way round: Kénitra cards are off-area for Sala Al Jadida
+    assert detail_priority(card("Appartement à louer", "Kenitra"), AREA) is None
+
+
+def test_kenitra_scrape_visits_kenitra_cards_and_skips_mehdia():
+    fb = FakeBrowser(pages={KENITRA.facebook_url: SEARCH_KENITRA})
+    s, _ = _scraper(fb, max_details=100)
+    result = s.scrape(KENITRA)
+    cards = {l.source_id: l for l in parse_search_html(SEARCH_KENITRA, "kenitra")}
+    visited = {u.split("/")[-2] for u in fb.detail_urls}
+    skipped = {i for i, l in cards.items() if detail_priority(l, KENITRA) is None}
+    assert {cards[i].city for i in skipped} == {"Mehdia"}
+    assert visited == set(cards) - skipped
+    assert {l.source_id for l in result.listings} >= set(cards)  # Mehdia cards still stored
