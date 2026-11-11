@@ -153,3 +153,35 @@ def test_non_http_listing_url_is_dropped(tmp_path):
     conn.close()
     ls = TestClient(create_app(tmp_path / "x.db")).get("/api/listings").json()["listings"]
     assert ls[0]["url"] is None
+
+
+
+def test_price_hint_exposed_when_price_missing(tmp_path):
+    conn = storage.connect(tmp_path / "h.db")
+    l = raw("h1", "Appartement meublé", None, bedrooms=2)
+    l.description = "Longue durée : 7 500 DH/mois. Courte durée : 8 500 DH/mois"
+    m = raw("h2", "Appartement à louer", 4500, bedrooms=2)
+    m.description = "Loyer 4500 dh"
+    for i in storage.upsert_listings(conn, [l, m], NOW):
+        storage.set_classification(conn, i, Classification("rental_monthly", ["x"]))
+    conn.close()
+    ls = {x["title"]: x for x in TestClient(create_app(tmp_path / "h.db")).get("/api/listings").json()["listings"]}
+    assert ls["Appartement meublé"]["price_hint_mad"] == 7500
+    assert ls["Appartement meublé"]["price_hint_period"] == "month"
+    assert ls["Appartement à louer"]["price_hint_mad"] is None  # only when price_mad is missing
+
+
+def test_wanted_is_a_hidden_kind_in_api(tmp_path):
+    conn = storage.connect(tmp_path / "w.db")
+    (i,) = storage.upsert_listings(conn, [raw("w1", "Je cherche un appartement", 4000, bedrooms=2)], NOW)
+    storage.set_classification(conn, i, Classification("wanted", ["Wanted ad"]))
+    conn.close()
+    c = TestClient(create_app(tmp_path / "w.db"))
+    assert c.get("/api/listings").json()["hidden_counts"]["wanted"] == 1
+    assert [l["title"] for l in c.get("/api/listings", params={"show": "wanted"}).json()["listings"]] == ["Je cherche un appartement"]
+    assert c.post(f"/api/listings/{i}/override", json={"category": "wanted"}).status_code == 200
+
+
+def test_page_has_wanted_label(tmp_path):
+    js = TestClient(create_app(tmp_path / "w.db")).get("/static/app.js").text
+    assert "wanted:" in js and "Wanted ads" in js

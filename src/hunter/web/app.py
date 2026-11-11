@@ -15,6 +15,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from .. import storage
+from ..classify import extract_price_hint
 from ..config import AREAS
 from ..models import CATEGORIES, HIDDEN_KINDS, SOURCES, ListingFilter, ListingRow
 
@@ -40,12 +41,16 @@ def _safe_url(url: str | None) -> str | None:
 
 
 def listing_json(r: ListingRow, now: datetime) -> dict[str, Any]:
+    # When the source gives no price, surface the one written in the text ("Longue durée : 7 500 DH/mois").
+    hint = extract_price_hint(f"{r.title} {r.description or ''}") if r.price_mad is None else None
     return {
         "id": r.id,
         "title": r.title,
         "url": _safe_url(r.url),
         "price_mad": r.price_mad,
         "price_period": r.price_period,
+        "price_hint_mad": hint[0] if hint else None,
+        "price_hint_period": hint[1] if hint else None,
         "effective_rooms": r.effective_rooms,
         "rooms_pieces": r.rooms_pieces,
         "bedrooms": r.bedrooms,

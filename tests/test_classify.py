@@ -244,3 +244,105 @@ def test_bogus_tiny_source_price_falls_back_to_text_millions():
 )
 def test_extract_price_hint_review_cases(text, expected):
     assert extract_price_hint(text) == expected
+
+
+
+# --- live-run fixes (supervisor fix 1) ------------------------------------------
+
+UIR = ("Bel appartement de 2 chambres entièrement meublé, salon, cuisine équipée, à 5 min de l'UIR et de "
+       "Technopolis. Parfait pour étudiants ou jeunes professionnels, possibilité colocataires.")
+
+
+def test_whole_flat_mentioning_colocataires_is_rental():
+    c = classify(L("Magnifique Apt 2 chambres - 5min UIR/technopolis", 6000, UIR))
+    assert c.category == "rental_monthly", c.reasons
+    assert any("whole apartment" in r for r in c.reasons)
+
+
+@pytest.mark.parametrize(
+    "title,description",
+    [
+        ("Appartement 3 chambres", "Je cherche colocataire pour une chambre libre"),
+        ("Chambre à louer dans appartement", "Pour étudiante, tout inclus"),
+        ("Appartement meublé", "Une chambre dans un appartement partagé, pour étudiant"),
+        ("Place en colocation Sala Al Jadida", "Appartement 3 chambres, il reste une place"),
+        ("Logement étudiant", "Chambre meublée à louer, colocation avec 2 étudiantes"),
+    ],
+)
+def test_single_room_offers_still_room_or_shared(title, description):
+    assert classify(L(title, 1500, description)).category == "room_or_shared"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Longue durée : 7 500 DH/mois. Courte durée : 8 500 DH/mois",
+        "Courte durée : 8 500 DH/mois. Longue durée : 7 500 DH/mois",
+        "Courte durée 350 dh la nuit, longue durée 7500 dh par mois",
+    ],
+)
+def test_price_hint_prefers_long_term_monthly_figure(text):
+    assert extract_price_hint(text) == (7500, "month")
+
+
+def test_long_and_short_term_offer_without_price_stays_rental():
+    c = classify(L("Appartement meublé Sala Al Jadida", None,
+                   "Courte durée : 8 500 DH/mois. Longue durée : 7 500 DH/mois"))
+    assert c.category == "rental_monthly", c.reasons
+
+
+# --- wanted ads (supervisor ruling 2) -------------------------------------------
+
+@pytest.mark.parametrize(
+    "title,description",
+    [
+        ("Recherche studio vide à louer mensuellement à Salé", None),
+        ("Je cherche un appartement à louer à Sala Al Jadida", "Budget 4000 dh"),
+        ("Cherche appartement 2 chambres", None),
+        ("On cherche appart meublé longue durée", None),
+        ("Looking for a 2 bedroom apartment in Sala Al Jadida", None),
+        ("كنقلب على شقة للكراء فسلا الجديدة", None),
+        ("أبحث عن شقة للكراء", None),
+        ("bghit nkri chi appartement f sala jadida", None),
+        ("Location appartement", "Bonjour, je cherche un appartement 2 chambres à Sala Al Jadida, budget 5000 dh"),
+        ("Recherche chambre ou studio pour étudiante", None),
+    ],
+)
+def test_wanted_ads(title, description):
+    c = classify(L(title, 4000, description))
+    assert c.category == "wanted", c.reasons
+    assert c.reasons
+
+
+@pytest.mark.parametrize(
+    "title,description,expected",
+    [
+        ("Appartement à louer", "Idéal pour qui cherche le calme, 2 chambres, salon", "rental_monthly"),
+        ("Appartement meublé à louer", "Parfait pour ceux qui recherchent la tranquillité près de l'UIR", "rental_monthly"),
+        ("Appartement dans quartier recherché", None, "rental_monthly"),
+        ("Cherche locataire pour appartement 2 chambres", None, "rental_monthly"),
+        ("Je cherche colocataire pour une chambre libre", None, "room_or_shared"),
+        ("Appartement à louer", "3 chambres. Je recherche un locataire sérieux.", "rental_monthly"),
+    ],
+)
+def test_not_wanted(title, description, expected):
+    c = classify(L(title, 4000, description))
+    assert c.category == expected, c.reasons
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Voici l'annonce prête à l'emploi. Demande de location : petit appartement non meublé. Budget : 3000 MAD par mois.",
+        "Annonce : je veux louer un petit appartement vide, paiements réguliers. Merci de me contacter.",
+        "Texte : actuellement à Salé, je souhaite louer un studio. Je prie les propriétaires de bien vouloir me contacter.",
+    ],
+)
+def test_wanted_ad_with_filler_opening(description):
+    c = classify(L("Sla la Nouvelle", 3000, description))
+    assert c.category == "wanted", c.reasons
+
+
+def test_offer_mentioning_budget_word_is_not_wanted():
+    c = classify(L("Appartement à louer", 3000, "Adapté à un petit budget étudiant, 2 chambres, contactez le propriétaire"))
+    assert c.category == "rental_monthly", c.reasons
