@@ -165,3 +165,12 @@ def test_scheduler_survives_runner_and_connect_errors(tmp_path):
 def test_connect_uses_wal(tmp_path):
     conn = storage.connect(tmp_path / "db")
     assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+
+
+def test_refresh_reclassifies_rows_when_classifier_changes(tmp_path, monkeypatch):
+    conn = storage.connect(tmp_path / "db")
+    pipeline.run_scrape(conn, "avito", AREA, Fake("avito", ScrapeResult([L("1", "Appartement à louer", 4000)], "ok")))
+    from hunter.models import Classification
+    monkeypatch.setattr(pipeline, "classify", lambda r: Classification("sale", ["new rule"]))
+    pipeline.refresh_annotations(conn)
+    assert storage.all_rows(conn)[0].category == "sale"

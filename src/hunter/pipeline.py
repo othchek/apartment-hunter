@@ -23,11 +23,12 @@ def _make_scraper(source: str):
 
 
 def refresh_annotations(conn) -> None:
-    """Classify rows that are new or changed, then recompute duplicates over all rows."""
+    """Re-classify every row (cheap, and picks up classifier improvements), then recompute duplicates."""
     rows = storage.all_rows(conn)
     for r in rows:
-        if not r.classified:
-            storage.set_classification(conn, r.id, classify(r))
+        c = classify(r)
+        if not r.classified or c.category != r.category or c.reasons != r.reasons:
+            storage.set_classification(conn, r.id, c)
     dups = find_duplicates(storage.all_rows(conn))
     for r in rows:
         want = dups.get(r.id)
