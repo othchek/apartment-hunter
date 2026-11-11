@@ -85,7 +85,7 @@ def test_scrape_passes_known_ids_to_scrapers_that_want_them(monkeypatch, db):
     f = FakeScraper("facebook", ScrapeResult([], "ok"))
     f.known_ids = frozenset()
     monkeypatch.setattr(cli, "SCRAPERS", {"facebook": lambda: f})
-    cli.main(["--db", str(db), "scrape", "--source", "facebook"])
+    cli.main(["--db", str(db), "scrape", "--source", "facebook", "--area", "sala-al-jadida"])
     assert f.known_ids == {"old"}  # rows without a description still need their detail page
 
 
