@@ -22,7 +22,7 @@ AREAS: dict[str, Area] = {
         slug="sala-al-jadida",
         label="Sala Al Jadida",
         city="Salé",
-        avito_url="",
+        avito_url="https://www.avito.ma/fr/sale/sala_el_jadida/appartements-%C3%A0_louer",
         facebook_url="",
     ),
 }
