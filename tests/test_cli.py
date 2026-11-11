@@ -79,12 +79,14 @@ def test_scrape_passes_known_ids_to_scrapers_that_want_them(monkeypatch, db):
     conn = storage.connect(db)
     from datetime import datetime
 
-    storage.upsert_listings(conn, [_l("old", "facebook")], datetime.now())
+    described = _l("old", "facebook")
+    described.description = "full text from the detail page"
+    storage.upsert_listings(conn, [described, _l("search-only", "facebook")], datetime.now())
     f = FakeScraper("facebook", ScrapeResult([], "ok"))
     f.known_ids = frozenset()
     monkeypatch.setattr(cli, "SCRAPERS", {"facebook": lambda: f})
     cli.main(["--db", str(db), "scrape", "--source", "facebook"])
-    assert f.known_ids == {"old"}
+    assert f.known_ids == {"old"}  # rows without a description still need their detail page
 
 
 def test_unknown_area_is_rejected(db):
@@ -109,3 +111,10 @@ def test_login_facebook_defaults_to_config_profile_dir(monkeypatch):
     monkeypatch.setattr(fb, "login_interactive", lambda p: called.append(p))
     cli.main(["login-facebook"])
     assert called == [config.PROFILE_DIR]
+
+
+def test_scrape_facebook_uses_profile_dir_option(db, tmp_path, capsys):
+    missing = tmp_path / "no-profile"
+    assert cli.main(["--db", str(db), "scrape", "--source", "facebook", "--profile-dir", str(missing)]) != 0
+    out = capsys.readouterr().out
+    assert "status=login_required" in out and str(missing) in out

@@ -23,6 +23,7 @@ import httpx
 
 from ..config import Area
 from ..models import RawListing, ScrapeResult
+from .text import extract_surface
 
 BASE = "https://www.avito.ma/"
 USER_AGENT = (
@@ -30,7 +31,6 @@ USER_AGENT = (
 )
 _NEXT_DATA = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
 _NEXT_LINK = re.compile(r'<link rel="next" href="([^"]+)"')
-_SURFACE = re.compile(r"(\d{2,4})\s*(?:m²|m2|mètres? carrés?|metres? carres?)", re.I)
 
 
 def _next_data(html: str) -> dict:
@@ -58,13 +58,9 @@ def _int(v) -> int | None:
 
 def _surface_from_text(*texts: str | None) -> int | None:
     for t in texts:
-        if not t:
-            continue
-        m = _SURFACE.search(t)
-        if m:
-            v = int(m.group(1))
-            if 15 <= v <= 1000:
-                return v
+        v = extract_surface(t)
+        if v:
+            return v
     return None
 
 
