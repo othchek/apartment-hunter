@@ -257,6 +257,9 @@ def query(
         if (f.show == "visible" and kind is None) or (f.show != "visible" and kind == f.show):
             out.append(r)
     out.sort(key=lambda r: (r.posted_at or r.first_seen, r.id), reverse=True)
+    if f.furnished is not None:
+        # confirmed matches first, then "furnishing not stated" (stable sort keeps newest-first)
+        out.sort(key=lambda r: r.furnished is None)
     return out, counts
 
 

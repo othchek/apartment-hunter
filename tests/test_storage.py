@@ -129,3 +129,18 @@ def test_last_runs(tmp_path):
     fb = [r for r in runs if r["source"] == "facebook"][0]
     assert fb["status"] == "login_required"
     assert fb["error"] == "login wall"
+
+
+def test_furnished_filter_puts_confirmed_before_not_stated(tmp_path):
+    conn = storage.connect(tmp_path / "db.sqlite")
+    ids = storage.upsert_listings(conn, [
+        L("unk_new", bedrooms=2, posted_at=T0 + timedelta(days=2)),
+        L("empty_old", bedrooms=2, furnished=False, posted_at=T0),
+        L("furn", bedrooms=2, furnished=True, posted_at=T0 + timedelta(days=3)),
+    ], T0)
+    for i in ids:
+        storage.set_classification(conn, i, Classification("rental_monthly", ["t"]))
+    rows, _ = storage.query(conn, ListingFilter(furnished=False))
+    assert [r.source_id for r in rows] == ["empty_old", "unk_new"]
+    rows, _ = storage.query(conn, ListingFilter())
+    assert [r.source_id for r in rows] == ["furn", "unk_new", "empty_old"]
