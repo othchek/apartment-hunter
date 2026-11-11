@@ -248,3 +248,8 @@ def test_without_furnished_filter_plain_newest_first(tmp_path):
 def test_page_renders_furnishing_divider(tmp_path):
     js = TestClient(create_app(tmp_path / "w.db")).get("/static/app.js").text
     assert "Furnishing not stated" in js
+
+
+def test_page_has_out_of_area_label(tmp_path):
+    js = TestClient(create_app(tmp_path / "w.db")).get("/static/app.js").text
+    assert "out_of_area:" in js and "Outside Sala Al Jadida" in js

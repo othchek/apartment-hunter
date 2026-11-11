@@ -351,8 +351,10 @@ def test_offer_mentioning_budget_word_is_not_wanted():
 # --- live Facebook run (supervisor fix 2) ---------------------------------------
 
 def FB(title, price=None, description=None, property_type=None):
+    # These cases test wording/price rules on real Facebook titles (some from Rabat); an
+    # unconfigured area slug keeps the out-of-area check out of the way.
     l = L(title, price, description, property_type=property_type)
-    l.source = "facebook"
+    l.source, l.area = "facebook", "test-anywhere"
     return l
 
 
@@ -463,3 +465,98 @@ def test_rooms_hint(title, bedrooms, expected):
 def test_studio_reason_mentions_zero_bedrooms():
     c = classify(FB("Studio à louer à côté de i9amat Assabah", 3000))
     assert any("0 bedrooms" in r for r in c.reasons)
+
+
+# --- out of area (supervisor fix 4: Sala Al Jadida only) -------------------------
+
+def AT(title, description=None, city=None, hood=None, source="facebook", price=4500):
+    l = L(title, price, description)
+    l.source, l.city, l.neighbourhood = source, city, hood
+    return l
+
+
+@pytest.mark.parametrize(
+    "title,description,city,hood,where",
+    [
+        ("Appartement à louer agdal", None, "Rabat", None, "Rabat"),
+        ("شقة للكراء في الرباط حي الرياض شارع النخيل", None, "Rabat", None, "Rabat"),
+        ("Jolie appartement à louer meublé médina Rabat", None, "Rabat", None, "Rabat"),
+        ("Appartement à louer Témara", None, "Témara", None, "Temara"),
+        ("Appartement à louer", None, "Kénitra", None, "Kenitra"),
+        ("Appartement à louer à Tabriquet", None, "Salé", None, "Tabriquet"),
+        ("شقة للكراء سلا بطانة", None, "Salé", None, "Bettana"),
+        ("Appartement à louer Hay Salam Salé", None, "Salé", None, "Hay Salam"),
+        ("شقة للكراء العيايدة سلا", None, "Salé", None, "Laayayda"),
+        ("Appartement à louer", "Situé à Sidi Moussa, Salé", "Salé", None, "Sidi Moussa"),
+        ("شقق مفروشة للكراء بسلا - القرية", None, "Salé", None, "Karia"),
+        ("Appartement à louer Bab Lamrissa", None, None, None, "Bab Lamrissa"),
+        # no city field, but the text clearly names another city
+        ("Appartement à louer à Rabat Agdal", None, None, None, "Rabat"),
+        # Avito search-sector neighbourhood, but the text clearly says another city
+        ("Appartement à louer à Kénitra centre", None, "Salé", "Sala El Jadida", "Kenitra"),
+    ],
+)
+def test_out_of_area(title, description, city, hood, where):
+    c = classify(AT(title, description, city, hood))
+    assert c.category == "out_of_area", c.reasons
+    assert "not Sala Al Jadida" in c.reasons[0]
+    assert normalize(where) in normalize(c.reasons[0])
+
+
+@pytest.mark.parametrize(
+    "title,description,city,hood,source",
+    [
+        ("Appartement à louer", None, "Salé", None, "facebook"),                       # Salé, no district: unknown → keep
+        ("Appartement à louer", None, None, None, "facebook"),                         # no location at all
+        ("Appartement à louer Sala Al Jadida", None, "Rabat", None, "facebook"),       # alias in title wins over city
+        ("Appartement meublé Rabat Salé al jadida", None, "Rabat", None, "facebook"),
+        ("شقة للكراء سلا الجديدة", None, "Rabat", None, "facebook"),
+        ("Appartement à louer", "Résidence à Sala El Jadida, proche Tabriquet", "Salé", None, "facebook"),
+        ("Appartement à louer", None, "Rabat", "Sala El Jadida", "facebook"),          # neighbourhood alias
+        ("Appartement à louer", "À 15 min de Rabat, proche tramway", "Salé", "Sala El Jadida", "avito"),
+        ("Appartement à louer", "Proche de la gare de Tabriquet", "Salé", "Sala El Jadida", "avito"),
+        ("Appartement à louer près de Technopolis", None, "Salé", "Sala El Jadida", "avito"),
+        ("Appartement à louer Hay Karima", None, "Salé", None, "facebook"),           # neutral districts
+        ("Appartement à louer Hay Rahma", None, "Salé", None, "facebook"),
+        ("Appartement à louer salajadida", None, "Rabat", None, "facebook"),           # glued spelling
+        ("Appartement à louer Sala la Nouvelle", None, "Rabat", None, "facebook"),
+    ],
+)
+def test_not_out_of_area(title, description, city, hood, source):
+    c = classify(AT(title, description, city, hood, source))
+    assert c.category != "out_of_area", c.reasons
+
+
+def test_out_of_area_reason_names_rabat_district():
+    c = classify(AT("Appartement à louer agdal", None, "Rabat"))
+    assert c.reasons[0].startswith("Located in Rabat (Agdal), not Sala Al Jadida"), c.reasons
+
+
+def test_unknown_area_slug_never_out_of_area():
+    l = AT("Appartement à louer agdal", None, "Rabat")
+    l.area = "somewhere-else"
+    assert classify(l).category != "out_of_area"
+
+
+def test_not_apartment_wins_over_out_of_area():
+    assert classify(AT("Magasin à louer agdal", None, "Rabat")).category == "not_apartment"
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Situé à côté de la rocade et à 10 minutes de Technopolis et du centre-ville de Rabat. Un logement agréable.",
+        "Résidence calme. À 10 min à pieds de Technopolis et de l'UIR de Rabat. À 10 min en voiture de l'aéroport de Rabat.",
+        "Proche de l'Université Internationale de Rabat",
+        "Région Rabat-Salé-Kénitra, résidence fermée",
+    ],
+)
+def test_institutions_and_distances_do_not_place_listing_in_rabat(description):
+    c = classify(AT("Appartement à louer", description, "Salé", "Sala El Jadida", "avito"))
+    assert c.category == "rental_monthly", c.reasons
+
+
+def test_besoin_d_un_appartement_is_wanted():
+    c = classify(AT("Appartement à louer 1 m² à Salé", "Besoin d'un appartement à louer Rabat Salé Kwass Kénitra",
+                    "Salé", "Sala El Jadida", "avito"))
+    assert c.category == "wanted", c.reasons

@@ -13,6 +13,7 @@
     house_villa: "Houses & villas",
     wanted: "Wanted ads",
     not_apartment: "Not an apartment",
+    out_of_area: "Outside Sala Al Jadida",
     duplicate: "Duplicates",
     stale: "No longer listed",
   };
@@ -24,9 +25,10 @@
     house_villa: "House / villa",
     wanted: "Wanted ad (someone searching)",
     not_apartment: "Not an apartment (shop, office…)",
+    out_of_area: "Outside Sala Al Jadida",
     unknown: "Not sure",
   };
-  const HIDDEN_CATEGORIES = ["sale", "short_term", "room_or_shared", "house_villa", "wanted", "not_apartment"];
+  const HIDDEN_CATEGORIES = ["sale", "short_term", "room_or_shared", "house_villa", "wanted", "not_apartment", "out_of_area"];
   const DEFAULTS = { min_rooms: "2", sources: "avito,facebook", show: "visible" };
   const FIELDS = ["min_price", "max_price", "min_rooms", "min_surface", "furnished", "neighbourhood", "sources", "posted_within_days", "show"];
 
