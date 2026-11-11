@@ -58,6 +58,17 @@ def run_scrape(conn, source: str, area: config.Area, scraper=None) -> ScrapeResu
     return result
 
 
+def areas_for(source: str) -> list[config.Area]:
+    """Configured areas that have a search URL for this source."""
+    attr = f"{source}_url"
+    return [a for a in config.AREAS.values() if getattr(a, attr, "")]
+
+
+def run_all_areas(conn, source: str) -> list[ScrapeResult]:
+    """One scheduled job = this source over every configured area, one after the other."""
+    return [run_scrape(conn, source, a) for a in areas_for(source)]
+
+
 def facebook_profile_ready(profile_dir: Path = config.PROFILE_DIR) -> bool:
     return profile_dir.is_dir() and any(profile_dir.iterdir())
 
@@ -76,14 +87,12 @@ class Scheduler:
         intervals: dict[str, timedelta] | None = None,
         facebook_ready: Callable[[], bool] = facebook_profile_ready,
         runner: Callable | None = None,
-        area: config.Area | None = None,
         tick_seconds: float = 60,
     ):
         self.db_path = db_path
         self.intervals = DEFAULT_INTERVALS if intervals is None else intervals
         self.facebook_ready = facebook_ready
-        self.area = area or config.AREAS["sala-al-jadida"]
-        self.runner = runner or (lambda conn, src: run_scrape(conn, src, self.area))
+        self.runner = runner or run_all_areas
         self.tick_seconds = tick_seconds
         self.last_started: dict[str, datetime] = {}
         self.running: str | None = None

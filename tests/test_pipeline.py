@@ -174,3 +174,30 @@ def test_refresh_reclassifies_rows_when_classifier_changes(tmp_path, monkeypatch
     monkeypatch.setattr(pipeline, "classify", lambda r: Classification("sale", ["new rule"]))
     pipeline.refresh_annotations(conn)
     assert storage.all_rows(conn)[0].category == "sale"
+
+
+def test_areas_for_skips_areas_without_url(monkeypatch):
+    a = config.Area("a", "A", "X", avito_url="https://avito/a", facebook_url="")
+    b = config.Area("b", "B", "Y", avito_url="https://avito/b", facebook_url="https://fb/b")
+    monkeypatch.setattr(config, "AREAS", {"a": a, "b": b})
+    assert [x.slug for x in pipeline.areas_for("avito")] == ["a", "b"]
+    assert [x.slug for x in pipeline.areas_for("facebook")] == ["b"]
+
+
+def test_default_runner_scrapes_every_area(tmp_path, monkeypatch):
+    a = config.Area("a", "A", "X", avito_url="https://avito/a", facebook_url="")
+    b = config.Area("b", "B", "Y", avito_url="https://avito/b", facebook_url="")
+    monkeypatch.setattr(config, "AREAS", {"a": a, "b": b})
+    seen = []
+    monkeypatch.setattr(pipeline, "run_scrape", lambda conn, src, area, scraper=None: seen.append((src, area.slug)))
+    s = pipeline.Scheduler(db_path=tmp_path / "db", intervals={}, facebook_ready=lambda: True)
+    s.trigger(["avito"])
+    s.drain()
+    assert seen == [("avito", "a"), ("avito", "b")]
+
+
+def test_kenitra_area_configured():
+    k = config.AREAS["kenitra"]
+    assert k.scope == "city" and k.city == "Kénitra"
+    assert "kenitra" in k.aliases and "القنيطرة" in k.aliases
+    assert config.AREAS["sala-al-jadida"].scope == "district"

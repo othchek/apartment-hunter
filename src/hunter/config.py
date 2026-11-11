@@ -17,6 +17,9 @@ class Area:
     facebook_url: str  # filled in by Task S2
     # Spellings that mean "this area" in listing text (normalized: lowercase, no accents).
     aliases: tuple[str, ...] = ()
+    # "district": one part of a city (other districts of `city` are out of area);
+    # "city": the whole city (anything in `city` is in area).
+    scope: str = "district"
 
 
 AREAS: dict[str, Area] = {
@@ -37,5 +40,14 @@ AREAS: dict[str, Area] = {
             "https://www.facebook.com/marketplace/108085075885850/propertyrentals"
             "?latitude=33.999&longitude=-6.743&radius=4&sortBy=creation_time_descend&exact=false"
         ),
+    ),
+    "kenitra": Area(
+        slug="kenitra",
+        label="Kénitra",
+        city="Kénitra",
+        scope="city",
+        aliases=("kenitra", "knitra", "qnitra", "kenitra ville", "القنيطرة", "قنيطرة"),
+        avito_url="",  # TODO scrapers: Kénitra apartments-for-rent search URL
+        facebook_url="",  # TODO scrapers: Kénitra Marketplace propertyrentals URL
     ),
 }

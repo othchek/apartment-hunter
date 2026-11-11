@@ -52,9 +52,11 @@ def _cmd_scrape(args) -> int:
     global _profile_dir
     _profile_dir = args.profile_dir
     conn = storage.connect(args.db)
-    area = config.AREAS[args.area]
+    areas = [config.AREAS[args.area]] if args.area else list(config.AREAS.values())
     sources = [args.source] if args.source else list(SCRAPERS)
-    results = [run_one(conn, s, area) for s in sources]
+    results = [
+        run_one(conn, s, a) for s in sources for a in areas if getattr(a, f"{s}_url", "")
+    ]
     return 0 if all(r.status == "ok" for r in results) else 1
 
 
@@ -119,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("scrape", help="scrape listings into the database")
-    s.add_argument("--area", default="sala-al-jadida", choices=sorted(config.AREAS))
+    s.add_argument("--area", default=None, choices=sorted(config.AREAS), help="default: every area")
     s.add_argument("--source", choices=sorted(SCRAPERS))
     s.add_argument("--profile-dir", type=Path, default=config.PROFILE_DIR, help="Facebook browser profile")
     s.set_defaults(func=_cmd_scrape)
