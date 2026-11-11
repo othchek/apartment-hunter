@@ -1,0 +1,115 @@
+from datetime import datetime, timedelta
+
+from hunter import config, pipeline, storage
+from hunter.models import ListingFilter, RawListing, ScrapeResult
+
+AREA = config.Area("sala-al-jadida", "Sala Al Jadida", "Salé", "", "")
+
+
+def L(sid, title, price, **kw):
+    return RawListing(source=kw.pop("source", "avito"), source_id=sid, area=AREA.slug,
+                      url=f"https://x/{sid}", title=title, price_mad=price, **kw)
+
+
+class Fake:
+    def __init__(self, source, result):
+        self.source = source
+        self._result = result
+        self.known_ids = None
+
+    def scrape(self, area):
+        return self._result() if callable(self._result) else self._result
+
+
+def test_pipeline_classifies_and_dedups_new_rows(tmp_path):
+    conn = storage.connect(tmp_path / "db")
+    rows = [
+        L("1", "Appartement 2 chambres à louer", 4500, bedrooms=2, surface_m2=85),
+        L("2", "Appartement à vendre", 950000, bedrooms=2),
+        L("3", "Appartement meublé 350 dh la nuit", 350, bedrooms=2),
+    ]
+    pipeline.run_scrape(conn, "avito", AREA, Fake("avito", ScrapeResult(rows, "ok")))
+    fb = [L("9", "Appartement 2 chambres a louer", 4500, bedrooms=2, surface_m2=85, source="facebook")]
+    pipeline.run_scrape(conn, "facebook", AREA, Fake("facebook", ScrapeResult(fb, "ok")))
+    by = {r.source_id: r for r in storage.all_rows(conn)}
+    assert by["1"].category == "rental_monthly" and by["1"].classified
+    assert by["2"].category == "sale"
+    assert by["3"].category == "short_term"
+    assert by["9"].duplicate_of == by["1"].id
+    visible, counts = storage.query(conn, ListingFilter())
+    assert [r.source_id for r in visible] == ["1"]
+    assert counts["duplicate"] == 1
+
+
+def test_duplicate_mark_cleared_when_no_longer_duplicate(tmp_path):
+    conn = storage.connect(tmp_path / "db")
+    a = L("1", "Appartement 2 chambres à louer", 4500, bedrooms=2, surface_m2=85)
+    b = L("2", "Appartement 2 chambres à louer", 4500, bedrooms=2, surface_m2=85)
+    pipeline.run_scrape(conn, "avito", AREA, Fake("avito", ScrapeResult([a, b], "ok")))
+    assert storage.all_rows(conn)[1].duplicate_of is not None
+    b2 = L("2", "Grand appartement 4 chambres à louer", 9000, bedrooms=4, surface_m2=160)
+    pipeline.run_scrape(conn, "avito", AREA, Fake("avito", ScrapeResult([a, b2], "ok")))
+    assert storage.all_rows(conn)[1].duplicate_of is None
+
+
+def test_override_survives_full_pipeline(tmp_path):
+    conn = storage.connect(tmp_path / "db")
+    r = L("1", "Appartement à louer", 4500, bedrooms=2)
+    pipeline.run_scrape(conn, "avito", AREA, Fake("avito", ScrapeResult([r], "ok")))
+    row = storage.all_rows(conn)[0]
+    storage.set_override(conn, row.id, "sale")
+    r2 = L("1", "Appartement à louer, prix baissé", 4200, bedrooms=2)
+    pipeline.run_scrape(conn, "avito", AREA, Fake("avito", ScrapeResult([r2], "ok")))
+    row = storage.get_row(conn, row.id)
+    assert row.price_mad == 4200 and row.classified
+    assert row.effective_category == "sale"
+
+
+def test_login_required_run_keeps_partial_results(tmp_path):
+    conn = storage.connect(tmp_path / "db")
+    part = [L("f1", "Appartement à louer", 4000, source="facebook")]
+    res = pipeline.run_scrape(conn, "facebook", AREA,
+                              Fake("facebook", ScrapeResult(part, "login_required", "login wall")))
+    assert res.status == "login_required"
+    assert len(storage.all_rows(conn)) == 1
+    assert storage.last_runs(conn)[0]["status"] == "login_required"
+
+
+def test_crashing_scraper_records_error(tmp_path):
+    conn = storage.connect(tmp_path / "db")
+
+    def boom():
+        raise RuntimeError("network down")
+
+    res = pipeline.run_scrape(conn, "avito", AREA, Fake("avito", boom))
+    assert res.status == "error" and "network down" in res.error
+    assert storage.last_runs(conn)[0]["status"] == "error"
+
+
+def test_scraper_gets_known_ids(tmp_path):
+    conn = storage.connect(tmp_path / "db")
+    pipeline.run_scrape(conn, "avito", AREA, Fake("avito", ScrapeResult([L("1", "Appartement à louer", 4000)], "ok")))
+    f = Fake("avito", ScrapeResult([], "ok"))
+    pipeline.run_scrape(conn, "avito", AREA, f)
+    assert f.known_ids == {"1"}
+
+
+def test_scheduler_due_sources():
+    s = pipeline.Scheduler(db_path=None, intervals={"avito": timedelta(hours=3), "facebook": timedelta(hours=12)},
+                           facebook_ready=lambda: True)
+    now = datetime(2026, 11, 11, 12)
+    assert s.due(now) == ["avito", "facebook"]
+    s.last_started = {"avito": now - timedelta(hours=1), "facebook": now - timedelta(hours=13)}
+    assert s.due(now) == ["facebook"]
+    s.facebook_ready = lambda: False
+    assert s.due(now) == []
+
+
+def test_scheduler_runs_one_scrape_at_a_time(tmp_path):
+    calls = []
+    s = pipeline.Scheduler(db_path=tmp_path / "db", intervals={}, facebook_ready=lambda: True,
+                           runner=lambda conn, src: calls.append(src))
+    s.trigger(["avito", "facebook"])
+    s.trigger(["avito"])  # queued while busy; must not run concurrently, dedup in queue
+    s.drain()
+    assert calls == ["avito", "facebook"]

@@ -33,20 +33,11 @@ SCRAPERS: dict[str, Callable[[], Scraper]] = {"avito": _avito, "facebook": _face
 
 
 def run_one(conn, source: str, area: config.Area) -> ScrapeResult:
-    """scrape -> upsert -> record_run. (Task I replaces this with hunter.pipeline.run_scrape.)"""
-    scraper = SCRAPERS[source]()
-    if hasattr(scraper, "known_ids"):
-        scraper.known_ids = {r.source_id for r in storage.all_rows(conn, source) if r.area == area.slug}
-    try:
-        result = scraper.scrape(area)
-    except Exception as e:  # a crashing scraper must still leave a run record
-        result = ScrapeResult([], "error", f"{type(e).__name__}: {e}")
-    now = datetime.now()
-    new_ids = storage.upsert_listings(conn, result.listings, now)
-    storage.record_run(
-        conn, source, area.slug, result.status, {l.source_id for l in result.listings}, now, result.error
-    )
-    print(f"{source}: {len(result.listings)} listings, {len(new_ids)} new, status={result.status}")
+    from .pipeline import run_scrape
+
+    result = run_scrape(conn, source, area, SCRAPERS[source]())
+    new = getattr(result, "new_count", 0)
+    print(f"{source}: {len(result.listings)} listings, {new} new, status={result.status}")
     if result.error:
         print(f"  {result.error}")
     if result.status == "login_required":
@@ -78,7 +69,13 @@ def _cmd_serve(args) -> int:
         return 1
     import uvicorn
 
-    uvicorn.run(create_app(args.db), host="127.0.0.1", port=args.port)
+    from .pipeline import Scheduler
+
+    sched = Scheduler(args.db)
+    if not args.no_schedule:
+        sched.start()
+    print(f"Apartment Hunter on http://127.0.0.1:{args.port}")
+    uvicorn.run(create_app(args.db, scrape_trigger=sched.trigger), host="127.0.0.1", port=args.port)
     return 0
 
 
@@ -98,6 +95,7 @@ def main(argv: list[str] | None = None) -> int:
 
     v = sub.add_parser("serve", help="run the local web page")
     v.add_argument("--port", type=int, default=8765)
+    v.add_argument("--no-schedule", action="store_true", help="don't scrape automatically in the background")
     v.set_defaults(func=_cmd_serve)
 
     args = p.parse_args(argv)

@@ -1,0 +1,140 @@
+"""scrape -> store -> classify -> dedup, plus the in-server scheduler."""
+from __future__ import annotations
+
+import logging
+import threading
+from collections import deque
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Callable
+
+from . import config, storage
+from .classify import classify
+from .dedup import find_duplicates
+from .models import ScrapeResult
+
+log = logging.getLogger("hunter.pipeline")
+
+
+def _make_scraper(source: str):
+    from .cli import SCRAPERS
+
+    return SCRAPERS[source]()
+
+
+def refresh_annotations(conn) -> None:
+    """Classify rows that are new or changed, then recompute duplicates over all rows."""
+    rows = storage.all_rows(conn)
+    for r in rows:
+        if not r.classified:
+            storage.set_classification(conn, r.id, classify(r))
+    dups = find_duplicates(storage.all_rows(conn))
+    for r in rows:
+        want = dups.get(r.id)
+        if r.duplicate_of != want:
+            storage.set_duplicate_of(conn, r.id, want)
+
+
+def run_scrape(conn, source: str, area: config.Area, scraper=None) -> ScrapeResult:
+    scraper = scraper or _make_scraper(source)
+    if hasattr(scraper, "known_ids"):
+        scraper.known_ids = {r.source_id for r in storage.all_rows(conn, source) if r.area == area.slug}
+    try:
+        result = scraper.scrape(area)
+    except Exception as e:  # a crashing scraper must still leave a run record
+        log.exception("%s scrape crashed", source)
+        result = ScrapeResult([], "error", f"{type(e).__name__}: {e}")
+    now = datetime.now()
+    new_ids = storage.upsert_listings(conn, result.listings, now)
+    storage.record_run(conn, source, area.slug, result.status,
+                       {l.source_id for l in result.listings}, now, result.error)
+    refresh_annotations(conn)
+    log.info("%s: %d listings, %d new, status=%s", source, len(result.listings), len(new_ids), result.status)
+    result.new_count = len(new_ids)  # type: ignore[attr-defined]
+    return result
+
+
+def facebook_profile_ready(profile_dir: Path = config.PROFILE_DIR) -> bool:
+    return profile_dir.is_dir() and any(profile_dir.iterdir())
+
+
+DEFAULT_INTERVALS = {"avito": timedelta(hours=3), "facebook": timedelta(hours=12)}
+
+
+class Scheduler:
+    """Runs scrapes one at a time in a background thread: periodic + on demand."""
+
+    def __init__(
+        self,
+        db_path: Path | None,
+        intervals: dict[str, timedelta] | None = None,
+        facebook_ready: Callable[[], bool] = facebook_profile_ready,
+        runner: Callable | None = None,
+        area: config.Area | None = None,
+        tick_seconds: float = 60,
+    ):
+        self.db_path = db_path
+        self.intervals = DEFAULT_INTERVALS if intervals is None else intervals
+        self.facebook_ready = facebook_ready
+        self.area = area or config.AREAS["sala-al-jadida"]
+        self.runner = runner or (lambda conn, src: run_scrape(conn, src, self.area))
+        self.tick_seconds = tick_seconds
+        self.last_started: dict[str, datetime] = {}
+        self.running: str | None = None
+        self._queue: deque[str] = deque()
+        self._lock = threading.Lock()
+        self._wake = threading.Event()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._conn = None
+
+    def due(self, now: datetime) -> list[str]:
+        out = []
+        for src, every in self.intervals.items():
+            if src == "facebook" and not self.facebook_ready():
+                continue
+            last = self.last_started.get(src)
+            if last is None or now - last >= every:
+                out.append(src)
+        return out
+
+    def trigger(self, sources: list[str]) -> None:
+        with self._lock:
+            for s in sources:
+                if s == "facebook" and not self.facebook_ready():
+                    continue
+                if s not in self._queue and s != self.running:
+                    self._queue.append(s)
+        self._wake.set()
+
+    def drain(self) -> None:
+        """Run everything queued, one by one, in the calling thread."""
+        while True:
+            with self._lock:
+                if not self._queue:
+                    self.running = None
+                    return
+                src = self._queue.popleft()
+                self.running = src
+            self.last_started[src] = datetime.now()
+            if self._conn is None and self.db_path is not None:
+                self._conn = storage.connect(self.db_path)
+            try:
+                self.runner(self._conn, src)
+            except Exception:
+                log.exception("scheduled %s scrape failed", src)
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            self.trigger(self.due(datetime.now()))
+            self.drain()
+            self._wake.wait(self.tick_seconds)
+            self._wake.clear()
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._loop, name="hunter-scheduler", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._wake.set()
