@@ -15,7 +15,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from .. import storage
-from ..classify import extract_price_hint
+from ..classify import extract_price_hint, rooms_hint
 from ..config import AREAS
 from ..models import CATEGORIES, HIDDEN_KINDS, SOURCES, ListingFilter, ListingRow
 
@@ -52,6 +52,8 @@ def listing_json(r: ListingRow, now: datetime) -> dict[str, Any]:
         "price_hint_mad": hint[0] if hint else None,
         "price_hint_period": hint[1] if hint else None,
         "effective_rooms": r.effective_rooms,
+        # bedrooms for filtering/display: known value, else implied by the title (studio = 0, F3 = 2)
+        "rooms_hint": r.effective_rooms if r.effective_rooms is not None else rooms_hint(r),
         "rooms_pieces": r.rooms_pieces,
         "bedrooms": r.bedrooms,
         "surface_m2": r.surface_m2,
@@ -136,6 +138,11 @@ def create_app(db_path: Path, scrape_trigger: Callable[[list[str]], None] | None
                     sources=srcs, posted_within_days=posted_within_days, show=show,
                 )
                 found, c = storage.query(conn, f, now)
+                if f.min_rooms is not None:
+                    # storage keeps rows with unknown rooms; drop those whose title implies too few
+                    # (a studio is 0 bedrooms). Hidden counts are left as storage computed them.
+                    found = [r for r in found if r.effective_rooms is not None
+                             or (h := rooms_hint(r)) is None or h >= f.min_rooms]
                 rows.update((r.id, r) for r in found)
                 for k, v in c.items():
                     counts[k] += v

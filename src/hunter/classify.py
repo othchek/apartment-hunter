@@ -54,7 +54,7 @@ _NUM = rf"(?<![\d.,])(?<!\d[ .  ])(?P<num>\d{{1,3}}(?:{_SEP}\d{{3}})+(?!\d)|\
 _CUR = r"(?:dhs?|mad|dirhams?|درهم|دراهم)"
 _PERIODS = {
     "month": r"(?:/ ?mois|par mois|le mois|mensuel(?:le)?|/ ?m\b|شهريا|في الشهر|للشهر|f ?chhar|fchher|per month|/ ?month|a month)",
-    "day": r"(?:/ ?nuit(?:ee)?|par nuit(?:ee)?|la nuit(?:ee)?|/ ?jour|par jour|la journee|lil ?lila|bel ?youm|لليلة|في الليلة|لليوم|per night|/ ?night|a night)",
+    "day": r"(?:/ ?nuit(?:ee?)?|par nuit(?:ee?)?|la nuit(?:ee?)?|/ ?jour|par jour|la journee|lil ?lila|bel ?youm|لليلة|في الليلة|لليوم|per night|/ ?night|a night)",
     "week": r"(?:/ ?semaine|par semaine|la semaine|per week|/ ?week|في الاسبوع|للاسبوع)",
 }
 _PERIOD_ANY = "|".join(f"(?P<{k}>{v})" for k, v in _PERIODS.items())
@@ -130,13 +130,28 @@ def _find(patterns: list[str], text: str) -> str | None:
     return None
 
 
-APARTMENT = [r"\bappartements?\b", r"\bappart\b", r"\bappt\b", r"\bapt\b", r"\bapartment\b", r"\bflat\b", r"\bstudios?\b",
+APARTMENT = [r"\bappartements?\b", r"\bappart\b", r"\bf[1-6]\b", r"\bgarconnieres?\b", r"كارسونير", r"\bappt\b", r"\bapt\b", r"\bapartment\b", r"\bflat\b", r"\bstudios?\b",
              r"\bduplex\b", r"شق[ةه]", r"\bchqa\b", r"\bche9a\b", r"\bchka\b", r"\bche?qq?a\b"]
 
 HOUSE = [r"\bvillas?\b", r"\bmaisons?\b", r"(?<!hay )(?<!quartier )\briy?ad\b", r"\bhouse\b", r"فيلا",
          r"منزل", r"(?<![\w])(?:ال)?دار\b(?! ?البيضاء)",
          r"\bdar (?:lil|l|li|lel|lkra|kra|kbira|sghira|mferda|meublee?)\b"]
 FLOOR_OF_HOUSE = r"\b(?:etage|niveau|rdc|rez de chaussee|rez-de-chaussee)\b.{0,12}\b(?:villa|maison)\b"
+
+# Not housing at all. Property words count only in the raw title, and only when the title has
+# no apartment word ("Appartement avec garage" stays an apartment); "à usage bureau" wins anyway.
+NON_HOUSING_PROPERTY = [r"\bmagasins?\b", r"\blocal (?:commercial|professionnel|a usage)\b", r"\bcommerces?\b",
+                        r"\bbureaux?\b", r"\bgarages?\b", r"\bgaraj\b", r"كراج", r"گراج", r"\bcafes?\b", r"مقه[يى]",
+                        r"(?<!\w)(?:ال)?محل(?:ات)?\b", r"(?<!\w)محال\b", r"\bdepots?\b", r"مستودع", r"(?<!\w)(?:ال)?مخزن\b",
+                        r"\bterrains?\b", r"(?<!\w)(?:ال)?ارض\b", r"بقع[ةه]", r"\bcomptoirs?\b",
+                        r"\bentrepots?\b", r"\bhangars?\b", r"\brestaurants?\b", r"مطعم", r"\bcave\b", r"لاكاب",
+                        r"\bgerance libre\b", r"\bplateau bureau\b"]
+PRO_USAGE = [r"\b(?:a )?usage (?:de )?(?:bureau|professionnel|commercial)\b", r"\bplateau bureau\b"]
+# Not real estate: services and furniture posted in the property category.
+NOT_REAL_ESTATE = [r"صباغ[ةه]", r"\bpeintres?\b", r"\bpeinture\b", r"\bplombiers?\b", r"\belectriciens?\b",
+                   r"\bmenuisiers?\b", r"نجار", r"جبص", r"ترصيص", r"\bbricolage\b", r"\bdemenagements?\b",
+                   r"\blits? superposes?\b", r"\bmatelas\b", r"\bcanapes?\b", r"\barmoires?\b"]
+RAHN = [r"(?<!\w)(?:لل|ال)?رهن\b", r"\brahn\b", r"\brhen\b"]
 
 _NOT_SALON = r"(?!\s*(?:\+|et|w|,|-|&)?\s*(?:salon|sejour|cuisine))"  # "chambre salon" = 1-bedroom flat
 # A single room is what is offered — room_or_shared even when the ad also says "appartement".
@@ -173,13 +188,13 @@ WANTED_ANYWHERE = [r"\bdemande de location\b", r"\bje (?:veux|voudrais|souhaite|
 # Phrases that mean short-term on their own, whatever the price.
 SHORT_STRONG = [r"\blocations? (?:de )?vacances\b", r"\b(?:appartement|appart|studio)s? (?:de|pour (?:les )?)vacances\b(?! scolaires)",
                 r"\bcourte duree\b", r"\blocations? saisonnieres?\b", r"\blocations? journalieres?\b",
-                r"\b(?:location|louer|loue|kra|kira) (?:a )?la (?:nuit(?:ee)?|journee)\b",
+                r"\b(?:location|louer|loue|kra|kira) (?:a )?la (?:nuit(?:ee?)?|journee)\b",
                 r"\b(?:pour|par|location) (?:le |un |les )?week-?ends?\b", r"\bairbnb\b", r"\bshort[- ]term\b",
                 r"\bholiday (?:rental|let|apartment)\b", r"\bvacation rental\b",
-                r"(?<!\w)(?:لل|ال)?كراء (?:ال)?(?:يومي|لليل[ةه])"]
+                r"(?<!\w)(?:لل|ال)?(?:كراء|ايجار) (?:ال)?(?:يومي|لليل[ةه])"]
 # Per-unit wording: short-term only when the price is not a monthly-sized one
 # (a monthly rent ad may say "femme de ménage 100 dh par jour").
-SHORT_PER_UNIT = [r"\bpar nuit(?:ee)?\b", r"/ ?nuit", r"\bnuitees?\b", r"\bpar jour\b", r"/ ?jour\b",
+SHORT_PER_UNIT = [r"\bpar nuit(?:ee?)?\b", r"/ ?nuit", r"\bnuitee?s?\b", r"\bpar jour\b", r"/ ?jour\b",
                   r"\bper night\b", r"\bnightly\b", r"\blil ?lila\b", r"\bbel ?youm\b", r"لليل[ةه]", r"باليوم", r"لليوم"]
 
 SALE = [r"\ba vendre\b", r"\ben vente\b", r"\ba la vente\b", r"^vente\b",
@@ -192,6 +207,24 @@ MONTHLY_STRONG = [r"\bpar mois\b", r"/ ?mois\b", r"\ble mois\b", r"\bmensuel(?:l
 RENTAL = [r"\ba louer\b", r"\blocation\b", r"\bloyer\b", r"\bfor rent\b", r"\bto let\b", r"\brent\b",
           r"للكراء", r"كراء", r"للايجار", r"ايجار", r"\blil ?kra\b", r"\bl ?kra\b", r"\blkra\b", r"\bkra\b",
           r"\blil ?kira\b"] + MONTHLY_STRONG
+
+
+# ------------------------------------------------------------- rooms hint
+
+_STUDIO = re.compile(r"\bstudios?\b|ستوديو|استوديو|\bgarconnieres?\b|كارسونير")
+_F_TYPE = re.compile(r"\b(?:type )?f([1-6])\b")
+
+
+def rooms_hint(l: RawListing) -> int | None:
+    """Bedrooms implied by the title when the source gave neither bedrooms nor pièces:
+    a studio counts as 0; "F3" (3 pièces) as 2. Ambiguous titles ("f2 f3") give None."""
+    if l.bedrooms is not None or l.rooms_pieces is not None:
+        return None
+    t = normalize(l.title or "")
+    if _STUDIO.search(t):
+        return 0
+    found = {int(n) for n in _F_TYPE.findall(t)}
+    return max(found.pop() - 1, 0) if len(found) == 1 else None
 
 
 # --------------------------------------------------------------- classifier
@@ -219,8 +252,19 @@ def classify(l: RawListing) -> Classification:
         elif period is None and abs(amount - price) <= PRICE_MATCH * max(amount, price):
             period = hint_period
     from_millions = text_price is not None and hint is not None and hint[1] == "total"
+    notes: list[str] = []
+    if price is not None and price < DAILY_MIN:
+        # Facebook often shows truncated prices ("15", "58" for 15 000 / 58 000): never a signal on its own
+        notes.append(f"Price {_fmt(price)} MAD ignored: too low to be a real rent (likely truncated)")
+        price = None
 
     has_apartment = _find(APARTMENT, title) is not None
+    raw_title = normalize(l.title or "")
+    hint_rooms = rooms_hint(l)
+    if hint_rooms == 0:
+        notes.append("Studio: counted as 0 bedrooms for the rooms filter")
+    elif hint_rooms is not None:
+        notes.append(f"Type F{hint_rooms + 1}: counted as {hint_rooms} bedrooms for the rooms filter")
 
     # 0. wanted ad (opening of the title or of the description)
     for part, where in ((normalize(l.title or ""), "title"), (desc[:120], "description")):
@@ -236,8 +280,19 @@ def classify(l: RawListing) -> Classification:
     if w and not has_apartment and not re.search(FLOOR_OF_HOUSE, title):
         return Classification("house_villa", [f'House/villa, not an apartment: title says "{w}"'])
 
+    # 1b. not housing: shops, offices, garages, land… and service/furniture ads
+    w = _find(PRO_USAGE, raw_title)
+    if w:
+        return Classification("not_apartment", [f'Not housing: title says "{w}"'])
+    if _find(APARTMENT, raw_title) is None:
+        w = _find(NON_HOUSING_PROPERTY, raw_title)
+        if w:
+            return Classification("not_apartment", [f'Not an apartment: title says "{w}"'])
+        w = _find(NOT_REAL_ESTATE, raw_title)
+        if w:
+            return Classification("not_apartment", [f'Not a property listing (service or furniture): title says "{w}"'])
+
     # 2. single room / colocation
-    notes: list[str] = []
     w = _find(ROOM_OFFER[:1], title) or _find(ROOM_OFFER[1:], text)
     if w:
         return Classification("room_or_shared", [f'Single room offered: mentions "{w}"'])
@@ -252,7 +307,13 @@ def classify(l: RawListing) -> Classification:
         if w:
             return Classification("room_or_shared", [f'Single room, not a whole apartment: title says "{w}"'])
 
+    # 2b. rahn (pledge lease): a large deposit instead of rent — neither monthly rental nor sale
+    w = _find(RAHN, text)
+    if w:
+        return Classification("unknown", [f'Rahn (pledge lease), not a standard monthly rent: mentions "{w}"'] + notes)
+
     monthly_word = _find(MONTHLY_STRONG, text) or (period == "month" and "per month")
+    sale_word = _find(SALE, text)
 
     # 3. short-term / daily
     short_reason = None
@@ -265,7 +326,8 @@ def classify(l: RawListing) -> Classification:
             notes.append(f'Note: mentions "{w}", ignored because {_fmt(price)} MAD is a monthly-sized price')
         else:
             short_reason = f'Short-term rental: priced "{w}"'
-    if not short_reason and price is not None and DAILY_MIN <= price < NIGHTLY_MAX and not monthly_word:
+    if (not short_reason and price is not None and DAILY_MIN <= price < NIGHTLY_MAX
+            and not monthly_word and not sale_word):  # "شقة للبيع" at 180 = 180 000 truncated
         short_reason = (f"Short-term: {_fmt(price)} MAD looks like a nightly rate "
                         f"({_fmt(DAILY_MIN)}–{_fmt(NIGHTLY_MAX)}) and nothing says per month")
     if short_reason:
@@ -274,7 +336,7 @@ def classify(l: RawListing) -> Classification:
                 f'Monthly rental: mentions "{monthly_word}" and {_fmt(price)} MAD fits a monthly rent',
                 f"Note: also offered short-term ({short_reason.split(': ', 1)[1]})",
             ] + notes)
-        return Classification("short_term", [short_reason])
+        return Classification("short_term", [short_reason] + [n for n in notes if n.startswith("Price")])
 
     # 4. sale
     if price is not None and period != "month":
@@ -288,7 +350,7 @@ def classify(l: RawListing) -> Classification:
             return Classification("sale", [f"Sale: price {_fmt(price)} MAD is sale-sized (≥ {_fmt(SALE_MIN)}){src}"])
         if price >= SALE_LIKELY_MIN or from_millions:
             return Classification("sale", [f"Sale: {_fmt(price)} MAD is far above any monthly rent{src}"])
-    w = _find(SALE, text)
+    w = sale_word
     if w:
         rent_w = _find(RENTAL, text)
         if not (rent_w and _in_monthly_band(price)):
@@ -304,6 +366,10 @@ def classify(l: RawListing) -> Classification:
     elif period == "month":
         reasons.append("Price is stated per month")
     if reasons:
+        if price is not None and price < MONTHLY_MIN and monthly_word:
+            # explicit monthly wording ("للكراء الشهري") beats an odd/nightly-looking price
+            return Classification("rental_monthly", reasons + [
+                f'Says "{monthly_word}"; {_fmt(price)} MAD is unusually low — check the price'] + notes)
         if price is not None and not _in_monthly_band(price) and period != "month":
             if price > MONTHLY_MAX:
                 return Classification("unknown", reasons + [f"But {_fmt(price)} MAD is unusual for a monthly rent"] + notes)

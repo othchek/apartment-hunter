@@ -366,6 +366,7 @@ select { appearance: none; padding-right: 32px; cursor: pointer; }
 [data-kind="room_or_shared"] .swatch, .swatch.room_or_shared { background: #8b5cf6; }
 [data-kind="house_villa"] .swatch, .swatch.house_villa { background: #0891b2; }
 [data-kind="wanted"] .swatch, .swatch.wanted { background: #db2777; }
+[data-kind="not_apartment"] .swatch, .swatch.not_apartment { background: #57534e; }
 [data-kind="duplicate"] .swatch, .swatch.duplicate { background: #64748b; }
 [data-kind="stale"] .swatch, .swatch.stale { background: #a8a29e; }
 .swatch.rental_monthly { background: var(--accent); }

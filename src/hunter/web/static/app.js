@@ -12,6 +12,7 @@
     room_or_shared: "Rooms & colocation",
     house_villa: "Houses & villas",
     wanted: "Wanted ads",
+    not_apartment: "Not an apartment",
     duplicate: "Duplicates",
     stale: "No longer listed",
   };
@@ -22,9 +23,10 @@
     room_or_shared: "Room / colocation",
     house_villa: "House / villa",
     wanted: "Wanted ad (someone searching)",
+    not_apartment: "Not an apartment (shop, office…)",
     unknown: "Not sure",
   };
-  const HIDDEN_CATEGORIES = ["sale", "short_term", "room_or_shared", "house_villa", "wanted"];
+  const HIDDEN_CATEGORIES = ["sale", "short_term", "room_or_shared", "house_villa", "wanted", "not_apartment"];
   const DEFAULTS = { min_rooms: "2", sources: "avito,facebook", show: "visible" };
   const FIELDS = ["min_price", "max_price", "min_rooms", "min_surface", "furnished", "neighbourhood", "sources", "posted_within_days", "show"];
 
@@ -314,6 +316,8 @@
     if (l.effective_rooms != null) {
       const tip = l.bedrooms != null ? "Bedrooms" : `${l.rooms_pieces} pièces (bedrooms ≈ pièces − 1)`;
       fact(ICONS.bed, l.effective_rooms === 0 ? "Studio" : `${l.effective_rooms} bed`, "", tip);
+    } else if (l.rooms_hint != null) {
+      fact(ICONS.bed, l.rooms_hint === 0 ? "Studio" : `${l.rooms_hint} bed`, "", "Estimated from the title");
     } else fact(ICONS.bed, "rooms ?", "unknown", "Room count not stated");
     if (l.surface_m2) fact(ICONS.area, `${l.surface_m2} m²`);
     if (l.furnished === true) fact(ICONS.sofa, "Furnished");

@@ -185,3 +185,27 @@ def test_wanted_is_a_hidden_kind_in_api(tmp_path):
 def test_page_has_wanted_label(tmp_path):
     js = TestClient(create_app(tmp_path / "w.db")).get("/static/app.js").text
     assert "wanted:" in js and "Wanted ads" in js
+
+
+def test_studio_rooms_hint_used_by_min_rooms_filter(tmp_path):
+    conn = storage.connect(tmp_path / "s.db")
+    rows = [raw("st", "Studio à louer agdal", 3000), raw("ap", "Appartement à louer", 4000),
+            raw("f3", "Appartement F3 à louer", 4200), raw("b2", "Appartement 2 chambres", 5000, bedrooms=2)]
+    for i in storage.upsert_listings(conn, rows, NOW):
+        storage.set_classification(conn, i, Classification("rental_monthly", ["x"]))
+    conn.close()
+    c = TestClient(create_app(tmp_path / "s.db"))
+    default = {l["title"]: l for l in c.get("/api/listings").json()["listings"]}
+    assert set(default) == {"Appartement à louer", "Appartement F3 à louer", "Appartement 2 chambres"}  # studio dropped (0 < 2)
+    assert default["Appartement F3 à louer"]["rooms_hint"] == 2
+    assert default["Appartement à louer"]["rooms_hint"] is None   # unknown rooms still shown
+    assert default["Appartement 2 chambres"]["rooms_hint"] == 2
+    anyrooms = {l["title"]: l for l in c.get("/api/listings", params={"min_rooms": 0}).json()["listings"]}
+    assert anyrooms["Studio à louer agdal"]["rooms_hint"] == 0
+    three = {l["title"] for l in c.get("/api/listings", params={"min_rooms": 3}).json()["listings"]}
+    assert three == {"Appartement à louer"}  # F3 (2) dropped, unknown kept
+
+
+def test_page_has_not_apartment_label(tmp_path):
+    js = TestClient(create_app(tmp_path / "w.db")).get("/static/app.js").text
+    assert "not_apartment:" in js and "Not an apartment" in js
