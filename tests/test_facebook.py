@@ -303,3 +303,96 @@ def test_kenitra_scrape_visits_kenitra_cards_and_skips_mehdia():
     assert {cards[i].city for i in skipped} == {"Mehdia"}
     assert visited == set(cards) - skipped
     assert {l.source_id for l in result.listings} >= set(cards)  # Mehdia cards still stored
+
+
+# ---------------------------------------------------------------- browser lifecycle
+# `hunter serve` lives for days; every scrape must leave no node driver / Chrome behind.
+
+import hunter.scrapers.facebook as fbmod
+from hunter.scrapers.facebook import FacebookScraper as _FS
+
+_SEARCH_HTML = (Path(__file__).parent / "fixtures" / "facebook" / "search.html").read_text()
+
+
+class _FakePage:
+    def __init__(self, log, fail_goto=False):
+        self.log, self.fail_goto, self.url = log, fail_goto, ""
+        self.mouse = self
+
+    def goto(self, url, **kw):
+        if self.fail_goto:
+            raise RuntimeError("net::ERR_TIMED_OUT")
+        self.url = url
+
+    def wheel(self, *a):
+        pass
+
+    def content(self):
+        return _SEARCH_HTML
+
+
+class _FakeCtx:
+    def __init__(self, log, page, fail_close=False):
+        self.log, self.pages, self.fail_close = log, [page], fail_close
+
+    def close(self):
+        self.log.append("ctx.close")
+        if self.fail_close:
+            raise RuntimeError("Target closed")
+
+
+class _FakePW:
+    def __init__(self, log, fail_launch=False, fail_goto=False, fail_close=False):
+        self.log, self.fail_launch = log, fail_launch
+        self.ctx = _FakeCtx(log, _FakePage(log, fail_goto), fail_close)
+        self.chromium = self
+
+    def launch_persistent_context(self, profile, **kw):
+        self.log.append(("launch", profile, kw.get("headless")))
+        if self.fail_launch:
+            raise RuntimeError("chrome failed to start")
+        return self.ctx
+
+    def stop(self):
+        self.log.append("pw.stop")
+
+
+def _scrape_with(monkeypatch, tmp_path, **fails):
+    log: list = []
+    monkeypatch.setattr(fbmod, "_start_playwright", lambda: (log.append("pw.start"), _FakePW(log, **fails))[1])
+    s = _FS(tmp_path, max_details=2, delay=(0, 0), sleep=lambda s: None)
+    return s.scrape(AREAS["sala-al-jadida"]), log
+
+
+def test_browser_is_shut_down_after_successful_run(monkeypatch, tmp_path):
+    result, log = _scrape_with(monkeypatch, tmp_path)
+    assert result.status == "ok" and result.listings
+    assert log.count("pw.start") == 1 and log[-2:] == ["ctx.close", "pw.stop"]
+
+
+def test_browser_is_shut_down_when_a_page_load_fails(monkeypatch, tmp_path):
+    result, log = _scrape_with(monkeypatch, tmp_path, fail_goto=True)
+    assert result.status == "error" and "ERR_TIMED_OUT" in result.error
+    assert log[-2:] == ["ctx.close", "pw.stop"]
+
+
+def test_playwright_is_stopped_when_chrome_fails_to_launch(monkeypatch, tmp_path):
+    result, log = _scrape_with(monkeypatch, tmp_path, fail_launch=True)
+    assert result.status == "error"
+    assert log[-1] == "pw.stop" and "ctx.close" not in log
+
+
+def test_failing_context_close_still_stops_playwright_and_keeps_results(monkeypatch, tmp_path):
+    result, log = _scrape_with(monkeypatch, tmp_path, fail_close=True)
+    assert log[-2:] == ["ctx.close", "pw.stop"]
+    assert result.status == "ok" and result.listings  # a cleanup hiccup must not throw the run away
+
+
+def test_each_scrape_gets_its_own_browser(monkeypatch, tmp_path):
+    log: list = []
+    monkeypatch.setattr(fbmod, "_start_playwright", lambda: (log.append("pw.start"), _FakePW(log))[1])
+    s = _FS(tmp_path, max_details=0, delay=(0, 0), sleep=lambda s: None)
+    s.scrape(AREAS["sala-al-jadida"])
+    s.scrape(AREAS["kenitra"])
+    assert log.count("pw.start") == 2 and log.count("pw.stop") == 2
+    assert log[-1] == "pw.stop"

@@ -17,6 +17,7 @@ login wall/checkpoint aborts the run immediately (no retry).
 """
 from __future__ import annotations
 
+import logging
 import random
 import re
 import time
@@ -28,6 +29,8 @@ from typing import Callable, Iterator
 from ..config import Area
 from ..models import RawListing, ScrapeResult
 from . import text
+
+log = logging.getLogger(__name__)
 
 LOGIN_URL = "https://www.facebook.com/login"
 ITEM_URL = "https://www.facebook.com/marketplace/item/{}/"
@@ -372,6 +375,13 @@ class FacebookScraper:
         return ScrapeResult(list(found.values()), "ok")
 
 
+def _start_playwright():
+    """Start a fresh Playwright driver (one per scrape run; stopped in `_Browser.__exit__`)."""
+    from playwright.sync_api import sync_playwright
+
+    return sync_playwright().start()
+
+
 class _Browser:
     """Persistent-profile Chromium; `fetch(url, scrolls)` loads a page and scrolls it."""
 
@@ -381,9 +391,7 @@ class _Browser:
         self.sleep = sleep
 
     def __enter__(self) -> Fetch:
-        from playwright.sync_api import sync_playwright
-
-        self._pw = sync_playwright().start()
+        self._pw = _start_playwright()
         try:
             self._ctx = self._pw.chromium.launch_persistent_context(
                 str(self.profile_dir), headless=self.headless, locale="fr-FR", viewport={"width": 1366, "height": 900}
@@ -403,7 +411,14 @@ class _Browser:
         return self._page.url, self._page.content()
 
     def __exit__(self, *exc) -> None:
+        # Always tear down Chrome *and* the node driver: `hunter serve` runs for days and a
+        # leaked headless browser idles at ~1 GB. A failing close must not discard the run's results.
         try:
             self._ctx.close()
+        except Exception as e:
+            log.warning("closing the Facebook browser failed: %s", e)
         finally:
-            self._pw.stop()
+            try:
+                self._pw.stop()
+            except Exception as e:
+                log.warning("stopping Playwright failed: %s", e)
