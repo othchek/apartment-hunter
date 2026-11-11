@@ -80,7 +80,7 @@ def _cmd_serve(args) -> int:
     if not args.no_schedule:
         sched.start()
     print(f"Apartment Hunter on http://127.0.0.1:{args.port}")
-    uvicorn.run(create_app(args.db, scrape_trigger=sched.trigger), host="127.0.0.1", port=args.port)
+    uvicorn.run(create_app(args.db, scrape_trigger=sched.run_now), host="127.0.0.1", port=args.port)
     return 0
 
 

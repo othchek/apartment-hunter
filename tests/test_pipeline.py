@@ -114,3 +114,54 @@ def test_scheduler_runs_one_scrape_at_a_time(tmp_path):
     s.trigger(["avito"])  # queued while busy; must not run concurrently, dedup in queue
     s.drain()
     assert calls == ["avito", "facebook"]
+
+
+def test_scheduler_remembers_last_runs_across_restarts(tmp_path):
+    db = tmp_path / "db"
+    conn = storage.connect(db)
+    t = datetime.now() - timedelta(hours=1)
+    storage.record_run(conn, "facebook", AREA.slug, "ok", set(), t)
+    storage.record_run(conn, "avito", AREA.slug, "ok", set(), t - timedelta(hours=5))
+    s = pipeline.Scheduler(db_path=db, facebook_ready=lambda: True)
+    assert s.due(datetime.now()) == ["avito"]
+
+
+def test_manual_facebook_trigger_respects_min_gap(tmp_path):
+    calls = []
+    s = pipeline.Scheduler(db_path=tmp_path / "db", intervals={}, facebook_ready=lambda: True,
+                           runner=lambda conn, src: calls.append(src))
+    s.last_started["facebook"] = datetime.now() - timedelta(minutes=10)
+    s.trigger(["avito", "facebook"])
+    s.drain()
+    assert calls == ["avito"]
+
+
+def test_trigger_without_background_thread_still_runs(tmp_path):
+    import threading
+    done = threading.Event()
+    s = pipeline.Scheduler(db_path=tmp_path / "db", intervals={}, facebook_ready=lambda: True,
+                           runner=lambda conn, src: done.set())
+    s.run_now(["avito"])
+    assert done.wait(5)
+
+
+def test_scheduler_survives_runner_and_connect_errors(tmp_path):
+    calls = []
+
+    def runner(conn, src):
+        calls.append(src)
+        raise RuntimeError("boom")
+
+    s = pipeline.Scheduler(db_path=tmp_path / "nope" / "\0bad", intervals={}, facebook_ready=lambda: True,
+                           runner=runner)
+    s.trigger(["avito"])
+    s.drain()  # must not raise even though connect fails
+    s.db_path = tmp_path / "db"
+    s.trigger(["avito"])
+    s.drain()
+    assert calls == ["avito"]
+
+
+def test_connect_uses_wal(tmp_path):
+    conn = storage.connect(tmp_path / "db")
+    assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"

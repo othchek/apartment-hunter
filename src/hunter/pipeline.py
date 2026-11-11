@@ -62,6 +62,8 @@ def facebook_profile_ready(profile_dir: Path = config.PROFILE_DIR) -> bool:
 
 
 DEFAULT_INTERVALS = {"avito": timedelta(hours=3), "facebook": timedelta(hours=12)}
+# Even a manual "Refresh now" never hits Facebook more often than this.
+FACEBOOK_MIN_GAP = timedelta(hours=1)
 
 
 class Scheduler:
@@ -90,6 +92,21 @@ class Scheduler:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._conn = None
+        self._load_last_runs()
+
+    def _load_last_runs(self) -> None:
+        """Remember when each source last ran, so a server restart doesn't re-scrape at once."""
+        if self.db_path is None or not Path(self.db_path).exists():
+            return
+        try:
+            conn = storage.connect(self.db_path)
+            for r in storage.last_runs(conn):
+                t = datetime.fromisoformat(r["finished_at"])
+                if r["source"] not in self.last_started or t > self.last_started[r["source"]]:
+                    self.last_started[r["source"]] = t
+            conn.close()
+        except Exception:
+            log.exception("could not read previous runs")
 
     def due(self, now: datetime) -> list[str]:
         out = []
@@ -106,6 +123,10 @@ class Scheduler:
             for s in sources:
                 if s == "facebook" and not self.facebook_ready():
                     continue
+                last = self.last_started.get(s)
+                if s == "facebook" and last is not None and datetime.now() - last < FACEBOOK_MIN_GAP:
+                    log.info("skipping facebook: last run %s ago", datetime.now() - last)
+                    continue
                 if s not in self._queue and s != self.running:
                     self._queue.append(s)
         self._wake.set()
@@ -120,17 +141,28 @@ class Scheduler:
                 src = self._queue.popleft()
                 self.running = src
             self.last_started[src] = datetime.now()
-            if self._conn is None and self.db_path is not None:
-                self._conn = storage.connect(self.db_path)
             try:
+                if self._conn is None and self.db_path is not None:
+                    self._conn = storage.connect(self.db_path)
                 self.runner(self._conn, src)
             except Exception:
                 log.exception("scheduled %s scrape failed", src)
 
+    def run_now(self, sources: list[str]) -> None:
+        """Manual refresh. With the background loop running it just wakes it;
+        otherwise (serve --no-schedule) it runs the queue in a one-off thread."""
+        self.trigger(sources)
+        if self._thread is None or not self._thread.is_alive():
+            self._thread = threading.Thread(target=self.drain, name="hunter-manual-scrape", daemon=True)
+            self._thread.start()
+
     def _loop(self) -> None:
         while not self._stop.is_set():
-            self.trigger(self.due(datetime.now()))
-            self.drain()
+            try:
+                self.trigger(self.due(datetime.now()))
+                self.drain()
+            except Exception:
+                log.exception("scheduler loop error")
             self._wake.wait(self.tick_seconds)
             self._wake.clear()
 
