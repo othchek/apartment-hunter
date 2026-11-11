@@ -406,6 +406,9 @@ def _in_monthly_band(p: int | None) -> bool:
     return p is not None and MONTHLY_MIN <= p <= MONTHLY_MAX
 
 
+BAD_PRICE_MAX = 1_000
+
+
 def classify(l: RawListing) -> Classification:
     title = normalize(" ".join(filter(None, [l.title, l.property_type])))
     desc = normalize(l.description or "")
@@ -536,6 +539,14 @@ def classify(l: RawListing) -> Classification:
         weak = re.fullmatch(r"titre foncier|credit.*bancaire", w) is not None
         if not (rent_w and (weak or _in_monthly_band(price))):
             return Classification("sale", [f'For sale: mentions "{w}"'])
+
+    # 4b. unrealistic price: no real flat rents for under 1 000 MAD/month. These are Facebook
+    # placeholders or truncated prices ("35", "16") with no usable rent in the text.
+    # `price` is None when a tiny listed price was discarded as truncated — fall back to the listed one.
+    shown = price if price is not None else l.price_mad
+    if shown is not None and shown < BAD_PRICE_MAX:
+        return Classification("bad_price", [
+            f"Unrealistic price: {_fmt(shown)} MAD (under {_fmt(BAD_PRICE_MAX)}) and no real rent in the text"])
 
     # 5. monthly rental
     reasons = []

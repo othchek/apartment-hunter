@@ -465,6 +465,7 @@ body.my-view #filters { opacity: .45; pointer-events: none; filter: saturate(.6)
 [data-kind="wanted"] .swatch, .swatch.wanted { background: #db2777; }
 [data-kind="not_apartment"] .swatch, .swatch.not_apartment { background: #57534e; }
 [data-kind="out_of_area"] .swatch, .swatch.out_of_area { background: #2563eb; }
+[data-kind="bad_price"] .swatch, .swatch.bad_price { background: #a16207; }
 [data-kind="duplicate"] .swatch, .swatch.duplicate { background: #64748b; }
 [data-kind="stale"] .swatch, .swatch.stale { background: #a8a29e; }
 .swatch.rental_monthly { background: var(--accent); }

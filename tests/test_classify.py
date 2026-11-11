@@ -410,9 +410,11 @@ def test_rahn_is_unknown_with_reason():
     assert any("Rahn" in r for r in c.reasons)
 
 
-def test_explicit_monthly_wording_beats_nightly_price():
+def test_explicit_monthly_wording_with_tiny_price_is_bad_price():
+    # user decision 2026-11-11: listings priced under 1 000 MAD are hidden as unrealistic,
+    # even with monthly wording (it's not short_term either)
     c = classify(FB("شقق مفروشة للكراء الشهري بسلا - القرية قرب مستشفى مولاي عبد", 200))
-    assert c.category == "rental_monthly", c.reasons
+    assert c.category == "bad_price", c.reasons
 
 
 @pytest.mark.parametrize("price", [15, 35, 45, 58, 99])
@@ -736,3 +738,26 @@ def test_el_jadida_is_ambiguous_inside_sala_el_jadida():
     assert c.category != "out_of_area", c.reasons
     # …but from Kénitra it is still another city
     assert classify(KT("Appartement deux chambres salon à vendre El Jadida", None, "Kenitra")).category == "out_of_area"
+
+
+@pytest.mark.parametrize("title,price,desc", [
+    ("شقة للكراء سلا الجديدة", 35, None),
+    ("Appartement a louer", 60, None),
+    ("Apartement 72m jawharte lba7r", 46, None),
+    ("شقق", 52, None),
+    ("شقق مفروشة للكراء الشهري بسلا", 200, None),
+])
+def test_unrealistic_price_is_hidden(title, price, desc):
+    from hunter.models import RawListing
+    c = classify(RawListing(source="facebook", source_id="x", area="sala-al-jadida", url="u",
+                            title=title, price_mad=price, description=desc, city="Salé"))
+    assert c.category == "bad_price"
+    assert "unrealistic" in c.reasons[0].lower()
+
+
+def test_low_field_price_but_real_rent_in_text_is_kept():
+    from hunter.models import RawListing
+    c = classify(RawListing(source="facebook", source_id="x", area="sala-al-jadida", url="u",
+                            title="Appartement à louer", price_mad=35,
+                            description="2 chambres, loyer 3500 dh par mois", city="Salé"))
+    assert c.category == "rental_monthly"

@@ -8,14 +8,14 @@ from typing import Literal
 Source = Literal["avito", "facebook"]
 SOURCES: tuple[str, ...] = ("avito", "facebook")
 
-Category = Literal["rental_monthly", "sale", "short_term", "room_or_shared", "house_villa", "wanted", "not_apartment", "out_of_area", "unknown"]
+Category = Literal["rental_monthly", "sale", "short_term", "room_or_shared", "house_villa", "wanted", "not_apartment", "out_of_area", "bad_price", "unknown"]
 CATEGORIES: tuple[str, ...] = (
-    "rental_monthly", "sale", "short_term", "room_or_shared", "house_villa", "wanted", "not_apartment", "out_of_area", "unknown",
+    "rental_monthly", "sale", "short_term", "room_or_shared", "house_villa", "wanted", "not_apartment", "out_of_area", "bad_price", "unknown",
 )
 
 # Kinds of hidden listings, in precedence order. Categories not listed here are visible.
 HIDDEN_KINDS: tuple[str, ...] = (
-    "not_interested", "sale", "short_term", "room_or_shared", "house_villa", "wanted", "not_apartment", "out_of_area", "duplicate", "stale",
+    "not_interested", "sale", "short_term", "room_or_shared", "house_villa", "wanted", "not_apartment", "out_of_area", "bad_price", "duplicate", "stale",
 )
 
 # The user's own marks on a listing ("not_interested" hides it).

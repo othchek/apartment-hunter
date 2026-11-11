@@ -15,6 +15,7 @@
     wanted: "Wanted ads",
     not_apartment: "Not an apartment",
     out_of_area: "Outside Sala Al Jadida",
+    bad_price: "Unrealistic price",
     duplicate: "Duplicates",
     stale: "No longer listed",
   };
@@ -27,9 +28,10 @@
     wanted: "Wanted ad (someone searching)",
     not_apartment: "Not an apartment (shop, office…)",
     out_of_area: "Outside Sala Al Jadida",
+    bad_price: "Unrealistic price (under 1 000 MAD)",
     unknown: "Not sure",
   };
-  const HIDDEN_CATEGORIES = ["sale", "short_term", "room_or_shared", "house_villa", "wanted", "not_apartment", "out_of_area"];
+  const HIDDEN_CATEGORIES = ["sale", "short_term", "room_or_shared", "house_villa", "wanted", "not_apartment", "out_of_area", "bad_price"];
   const DEFAULTS = { area: DEFAULT_AREA, min_rooms: "2", sources: "avito,facebook", show: "visible" };
   const FIELDS = ["min_price", "max_price", "min_rooms", "min_surface", "furnished", "neighbourhood", "sources", "posted_within_days", "show", "user_status", "area"];
   const NOT_FILTERS = ["show", "user_status", "area"];  // view state, not sidebar filters
