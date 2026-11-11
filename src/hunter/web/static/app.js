@@ -213,23 +213,33 @@
     h2.textContent = hiddenView ? KIND_LABELS[state.show] || state.show : "Monthly rentals";
     const c = document.createElement("span");
     c.className = "count";
-    c.textContent = listings.length;
+    // With a Furnished/Empty filter the headline counts only CONFIRMED matches;
+    // listings that don't state their furnishing are counted separately.
+    const furnLabel = state.furnished === "true" ? "furnished" : state.furnished === "false" ? "unfurnished" : null;
+    const confirmed = furnLabel ? listings.filter((l) => l.furnished_known).length : listings.length;
+    const notStated = listings.length - confirmed;
+    c.textContent = confirmed;
     h2.append(c);
     const fresh = listings.filter((l) => l.is_new).length;
+    const parts = [];
+    if (furnLabel && !hiddenView) parts.push(`${confirmed} confirmed ${furnLabel}`, `${notStated} not stated`);
+    parts.push(fresh ? `${fresh} new in the last 24 h` : "Nothing new in the last 24 h", "newest first");
     $("#result-sub").textContent = hiddenView
       ? "Hidden from your main view. Spot a real monthly rental? Use ⋯ on the card to move it back."
-      : [fresh ? `${fresh} new in the last 24 h` : "Nothing new in the last 24 h", "newest first"].join(" · ");
+      : parts.join(" · ");
 
     $("#empty").hidden = listings.length > 0;
     const cards = listings.map((l, i) => card(l, i));
     // With a Furnished/Empty filter: confirmed matches first, then a divider before "not stated"
     const split = state.furnished ? listings.findIndex((l) => !l.furnished_known) : -1;
-    if (split > 0) {
+    if (split >= 0) {
       const div = document.createElement("div");
       div.className = "grid-divider";
       div.setAttribute("role", "separator");
       const label = document.createElement("span");
-      label.textContent = `Furnishing not stated · ${listings.length - split}`;
+      label.textContent = split === 0
+        ? `No listing here says it's ${furnLabel} · ${listings.length} don't say either way`
+        : `Furnishing not stated · ${listings.length - split}`;
       div.append(label);
       cards.splice(split, 0, div);
     }
