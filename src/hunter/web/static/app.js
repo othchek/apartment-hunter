@@ -219,7 +219,19 @@
       : [fresh ? `${fresh} new in the last 24 h` : "Nothing new in the last 24 h", "newest first"].join(" · ");
 
     $("#empty").hidden = listings.length > 0;
-    grid.replaceChildren(...listings.map((l, i) => card(l, i)));
+    const cards = listings.map((l, i) => card(l, i));
+    // With a Furnished/Empty filter: confirmed matches first, then a divider before "not stated"
+    const split = state.furnished ? listings.findIndex((l) => !l.furnished_known) : -1;
+    if (split > 0) {
+      const div = document.createElement("div");
+      div.className = "grid-divider";
+      div.setAttribute("role", "separator");
+      const label = document.createElement("span");
+      label.textContent = `Furnishing not stated · ${listings.length - split}`;
+      div.append(label);
+      cards.splice(split, 0, div);
+    }
+    grid.replaceChildren(...cards);
     grid.setAttribute("aria-busy", "false");
   }
 

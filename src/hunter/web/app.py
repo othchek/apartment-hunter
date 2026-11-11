@@ -58,6 +58,7 @@ def listing_json(r: ListingRow, now: datetime) -> dict[str, Any]:
         "bedrooms": r.bedrooms,
         "surface_m2": r.surface_m2,
         "furnished": r.furnished,
+        "furnished_known": r.furnished is not None,
         "neighbourhood": r.neighbourhood,
         "city": r.city,
         "source": r.source,
@@ -147,6 +148,9 @@ def create_app(db_path: Path, scrape_trigger: Callable[[list[str]], None] | None
                 for k, v in c.items():
                     counts[k] += v
         ordered = sorted(rows.values(), key=lambda r: (r.posted_at or r.first_seen, r.id), reverse=True)
+        if _bool(furnished) is not None:
+            # same order as storage.query: confirmed matches first, then "furnishing not stated"
+            ordered.sort(key=lambda r: r.furnished is None)
         return {"listings": [listing_json(r, now) for r in ordered], "hidden_counts": counts}
 
     @app.get("/api/neighbourhoods")
