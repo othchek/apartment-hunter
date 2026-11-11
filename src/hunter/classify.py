@@ -62,6 +62,11 @@ _PERIOD_ANY = "|".join(f"(?P<{k}>{v})" for k, v in _PERIODS.items())
 _MILLIONS = re.compile(r"(?<![\d.,])(\d+(?:[.,]\d+)?) ?(?:millions?|mlayn|mlyon|mlyoun|مليون|ملايين)")
 _AMOUNT = re.compile(rf"{_NUM} ?(?P<cur>{_CUR}(?![a-z]))? ?(?:{_PERIOD_ANY})?")
 _TERM_CTX = re.compile(r"(longue duree|long terme|a l'annee|annuel(?:le)?|courte duree|court terme)")
+_PRICE_WORD_STRICT = re.compile(r"(?:loyer|prix|price|tamane|taman|الثمن|ثمن|السومه|السومة|الكراء)\s*(?::|=|de|est de)?\s*$")
+# deposits, fees and extras quoted next to the rent
+_SIDE_COST = re.compile(r"(?:caution|avance|frais|agence|honoraires|charges|syndic|depot|garantie|parking|menage"
+                        r"|tsbi9|تسبيق|ضمان|سنديك)\b[^.,;\n]{0,18}$")
+_CLAUSE = re.compile(r"[.;\n•]")
 _PRICE_WORD = re.compile(r"(?:loyer|prix|price|tamane|taman|الثمن|ثمن|السومه|السومة|kra|a louer|location|rent)\W*$")
 
 
@@ -70,12 +75,14 @@ def _to_int(s: str) -> int:
 
 
 def extract_price_hint(text: str) -> tuple[int, str | None] | None:
-    """Find the asking price written in free text. Returns (amount MAD, period) or None.
+    """Find the asking rent written in free text. Returns (amount MAD, period) or None.
 
     "N millions" is Moroccan usage for N × 10 000 MAD (millions of centimes) when N ≥ 10;
-    "1,2 million (de dirhams)" means real millions. Among plain amounts, one stated with a
-    period wins; otherwise one introduced by a price word ("loyer", "prix", "الثمن"…);
-    otherwise the largest. Digit runs that look like phone numbers are ignored.
+    "1,2 million (de dirhams)" means real millions. Plain amounts need a currency or a period —
+    or a price word right before them ("Loyer: 5000"). Ranking, best first: long-term context;
+    not a side cost (caution, avance, frais d'agence, charges, ménage 100 dh/jour…); introduced
+    by a price word; stated per month; monthly-sized; stated with any period. Ties go to the
+    first such amount, or to the largest bare one. Phone-number-like digit runs are ignored.
     """
     t = normalize(text)
     if not t:
@@ -85,25 +92,30 @@ def extract_price_hint(text: str) -> tuple[int, str | None] | None:
         n = float(m.group(1).replace(",", "."))
         return (round(n * 10_000) if n >= 10 else round(n * 1_000_000)), "total"
     cands: list[tuple[int, str | None, tuple]] = []
-    for idx, m in enumerate(_AMOUNT.finditer(t)):
+    for m in _AMOUNT.finditer(t):
         period = next((k for k in _PERIODS if m.group(k)), None)
-        if not (m.group("cur") or period):
-            continue
         digits = re.sub(_SEP, "", m.group("num"))
         if digits.startswith("0") and len(digits) >= 9:
             continue  # phone number
-        named = bool(_PRICE_WORD.search(t[max(0, m.start() - 25) : m.start()]))
+        amount = int(digits)
+        before = t[max(0, m.start() - 30) : m.start()]
+        if not (m.group("cur") or period):
+            # a bare number counts only right after a price word: "loyer 4000", "Loyer: 5000"
+            if not (_PRICE_WORD_STRICT.search(before) and amount >= 100):
+                continue
+        named = bool(_PRICE_WORD.search(before[-25:]))
+        side = bool(_SIDE_COST.search(_CLAUSE.split(before)[-1])) or (period == "day" and amount < DAILY_MIN)
         # "Longue durée : 7 500 DH/mois. Courte durée : 8 500 DH/mois" → the long-term figure
-        terms = _TERM_CTX.findall(t[max(0, m.start() - 30) : m.start()])
+        terms = _TERM_CTX.findall(before)
         term = 0 if not terms else (1 if terms[-1] in ("longue duree", "long terme", "a l'annee", "annuel", "annuelle") else -1)
-        score = (term, period == "month", period is not None, named)
-        cands.append((int(digits), period, score))
+        monthly_sized = MONTHLY_MIN <= amount <= MONTHLY_MAX and period in (None, "month")
+        score = (term, not side, named, period == "month", monthly_sized, period is not None)
+        cands.append((amount, period, score))
     if not cands:
         return None
     best_score = max(c[2] for c in cands)
     tied = [c for c in cands if c[2] == best_score]
-    # among equals: first one stated with a period / price word; otherwise the largest amount
-    best = tied[0] if (best_score[2] or best_score[3]) else max(tied, key=lambda c: c[0])
+    best = tied[0] if (best_score[2] or best_score[5]) else max(tied, key=lambda c: c[0])
     return best[0], best[1]
 
 
@@ -352,7 +364,8 @@ def classify(l: RawListing) -> Classification:
     hint = extract_price_hint(f"{l.title or ''} {l.description or ''}")
     if hint:
         amount, hint_period = hint
-        if price is None or price < DAILY_MIN:
+        if (price is None or price < DAILY_MIN) and amount >= DAILY_MIN:
+            # (a text amount < 150 — "parking 30 dh par jour" — is a side cost: neither it nor its period is used)
             price, text_price = amount, amount
             period = period or hint_period
         elif period is None and abs(amount - price) <= PRICE_MATCH * max(amount, price):
@@ -464,7 +477,9 @@ def classify(l: RawListing) -> Classification:
     w = sale_word
     if w:
         rent_w = _find(RENTAL, text)
-        if not (rent_w and _in_monthly_band(price)):
+        # "titre foncier" / bank credit describe the property's papers — with rental wording they're no sale sign
+        weak = re.fullmatch(r"titre foncier|credit.*bancaire", w) is not None
+        if not (rent_w and (weak or _in_monthly_band(price))):
             return Classification("sale", [f'For sale: mentions "{w}"'])
 
     # 5. monthly rental

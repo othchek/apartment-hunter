@@ -560,3 +560,40 @@ def test_besoin_d_un_appartement_is_wanted():
     c = classify(AT("Appartement à louer 1 m² à Salé", "Besoin d'un appartement à louer Rabat Salé Kwass Kénitra",
                     "Salé", "Sala El Jadida", "avito"))
     assert c.category == "wanted", c.reasons
+
+
+# --- supervisor final review (fix 5) ---------------------------------------------
+
+@pytest.mark.parametrize(
+    "title,price,description",
+    [
+        ("Appartement à louer 3 chambres", None, "Loyer 4000 dh. Femme de ménage disponible 100 dh par jour"),
+        ("Appartement à louer 3 chambres", 40, "Loyer 4000 dh. Femme de ménage disponible 100 dh par jour"),
+        ("Appartement à louer 3 chambres", None, "3800 dh charges comprises, parking 30 dh par jour"),
+        ("Appartement à louer", None, "Titre foncier, 2 chambres, ascenseur"),
+    ],
+)
+def test_review5_real_rentals_not_hidden(title, price, description):
+    c = classify(L(title, price, description))
+    assert c.category == "rental_monthly", c.reasons
+
+
+def test_titre_foncier_alone_still_sale():
+    assert classify(L("Appartement titre foncier", None, None)).category == "sale"
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("Loyer 4000 dh. Femme de ménage disponible 100 dh par jour", (4000, None)),
+        ("3800 dh charges comprises, parking 30 dh par jour", (3800, None)),
+        ("frais d'agence 2000 dh, loyer 4000", (4000, None)),
+        ("caution 7000 dh, loyer 3500", (3500, None)),
+        ("Avance 2 mois 9000 dh. Prix 4500 dh", (4500, None)),
+        ("Loyer: 5000", (5000, None)),
+        ("350 dh la nuit", (350, "day")),                       # unchanged: a real nightly price
+        ("Loyer 4000 dh par mois, ménage 100 dh par jour", (4000, "month")),
+    ],
+)
+def test_review5_price_hint(text, expected):
+    assert extract_price_hint(text) == expected
