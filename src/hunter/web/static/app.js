@@ -11,6 +11,7 @@
     short_term: "Short-term / daily",
     room_or_shared: "Rooms & colocation",
     house_villa: "Houses & villas",
+    wanted: "Wanted ads",
     duplicate: "Duplicates",
     stale: "No longer listed",
   };
@@ -20,9 +21,10 @@
     short_term: "Short-term / daily",
     room_or_shared: "Room / colocation",
     house_villa: "House / villa",
+    wanted: "Wanted ad (someone searching)",
     unknown: "Not sure",
   };
-  const HIDDEN_CATEGORIES = ["sale", "short_term", "room_or_shared", "house_villa"];
+  const HIDDEN_CATEGORIES = ["sale", "short_term", "room_or_shared", "house_villa", "wanted"];
   const DEFAULTS = { min_rooms: "2", sources: "avito,facebook", show: "visible" };
   const FIELDS = ["min_price", "max_price", "min_rooms", "min_surface", "furnished", "neighbourhood", "sources", "posted_within_days", "show"];
 

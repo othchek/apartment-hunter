@@ -155,6 +155,21 @@ WHOLE_FLAT = (r"(?:\bappartements?\b|\bappart\b|\bappt?\b|شق[ةه]|\bchqa\b|\b
 ROOM_WITHOUT_APARTMENT = [r"\bchambres? (?:a louer|meublee?s?|pour|disponibles?|libres?)\b",
                           r"\bbit (?:lil|l|li|lel)? ?kra\b", r"\bbit l ?talib", r"غرف[ةه]"]
 
+# Wanted ads: someone *looking for* a flat. Anchored on the ad's opening (title, or the first
+# words of the description) so "idéal pour qui cherche le calme" never matches; "cherche
+# locataire/acheteur" is a landlord looking for a tenant, i.e. an offer.
+_GREETING = r"(?:(?:bonjour|bonsoir|salam|salut|slm|hello|hi|السلام عليكم|سلام)\W*)?"
+_SEEK = (r"(?:(?:je |on |nous )?(?:re)?cherch(?:e|ons|ent)?\b|looking for\b|searching for\b|كنقلب\w*|ابحث\b|نبحث\b"
+         r"|bghit (?:nkri|chi)\b|bghina (?:nkriw|chi)\b|kan9elleb\w*|kanqalab\w*)")
+_HOUSING = (r"(?:\bappartements?\b|\bappart\b|\bappt?\b|\bstudios?\b|\blogements?\b|\bchambres?\b|\bflat\b"
+            r"|\bapartment\b|\bbedroom\b|\bhouse\b|\bmaison\b|شق[ةه]|غرف[ةه]|\bchqa\b|\bche9a\b|\bdar\b|\bbit\b|\bkra\b|\bnkri\b)")
+WANTED = re.compile(rf"^{_GREETING}{_SEEK}(?!\s+(?:un |une |des |le |la )?(?:co)?(?:locataires?|acheteurs?|preneurs?)\b)"
+                    rf".{{0,60}}?{_HOUSING}")
+# Unambiguous request phrases, anywhere in the text (e.g. an ad pasted with chat filler before it).
+WANTED_ANYWHERE = [r"\bdemande de location\b", r"\bje (?:veux|voudrais|souhaite|cherche a) louer\b",
+                   r"\bnous (?:voulons|souhaitons|cherchons a) louer\b", r"\bbudget(?: max(?:imum)?)? ?: ?\d",
+                   r"\bproprietaires? de (?:bien vouloir )?me contacter\b", r"\bbghit nkri\b"]
+
 # Phrases that mean short-term on their own, whatever the price.
 SHORT_STRONG = [r"\blocations? (?:de )?vacances\b", r"\b(?:appartement|appart|studio)s? (?:de|pour (?:les )?)vacances\b(?! scolaires)",
                 r"\bcourte duree\b", r"\blocations? saisonnieres?\b", r"\blocations? journalieres?\b",
@@ -206,6 +221,15 @@ def classify(l: RawListing) -> Classification:
     from_millions = text_price is not None and hint is not None and hint[1] == "total"
 
     has_apartment = _find(APARTMENT, title) is not None
+
+    # 0. wanted ad (opening of the title or of the description)
+    for part, where in ((normalize(l.title or ""), "title"), (desc[:120], "description")):
+        m = WANTED.search(part)
+        if m:
+            return Classification("wanted", [f'Wanted ad — someone looking for a flat: {where} starts "{m.group(0)[:60]}"'])
+    w = _find(WANTED_ANYWHERE, text)
+    if w:
+        return Classification("wanted", [f'Wanted ad — someone looking for a flat: says "{w}"'])
 
     # 1. house / villa (title + source category only; descriptions often mention nearby villas)
     w = _find(HOUSE, title)

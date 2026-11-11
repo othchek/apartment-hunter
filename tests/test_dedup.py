@@ -207,3 +207,14 @@ def test_avito_category_placeholder_photo_is_not_evidence():
     a = R(1, "Appartement à louer", 5000, bedrooms=2, photos=[ph])
     b = R(2, "Bel appartement meublé", 5000, bedrooms=2, photos=[ph], days=1)
     assert find_duplicates([a, b]) == {}
+
+
+def test_same_agency_template_different_floors_not_duplicate():
+    # live run, listings 21/22: same agency template, same building, same price/m²/rooms —
+    # but 1er étage vs 2e étage (and 22 has an extra salle d'eau): two real flats, both must stay visible
+    import json
+    from pathlib import Path
+    a, b = json.loads((Path(__file__).parent / "fixtures/brains/skillshare_belvedere_two_floors.json").read_text())
+    ra = R(1, a["title"], a["price_mad"], surface=a["surface_m2"], bedrooms=a["bedrooms"], desc=a["description"])
+    rb = R(2, b["title"], b["price_mad"], surface=b["surface_m2"], bedrooms=b["bedrooms"], desc=b["description"], days=1)
+    assert find_duplicates([ra, rb]) == {}
