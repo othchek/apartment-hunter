@@ -294,6 +294,17 @@ def is_login_wall(html: str, url: str) -> bool:
 
 # ---------------------------------------------------------------- scraping
 
+
+def detail_priority(l: RawListing, area: Area) -> int | None:
+    """Rank a card for a detail visit: 0 = text names the area, 1 = card city is the area's city,
+    2 = city unknown, None = clearly another city (keep the card, don't spend a visit on it)."""
+    blob = text._norm(" ".join(x for x in (l.title, l.description, l.city) if x))
+    if any(text._norm(a) in blob for a in area.aliases):
+        return 0
+    if l.city is None:
+        return 2
+    return 1 if text._norm(l.city) == text._norm(area.city) else None
+
 Fetch = Callable[[str, int], tuple[str, str]]  # (url, scrolls) -> (final_url, html)
 
 
@@ -344,7 +355,12 @@ class FacebookScraper:
             if not found:
                 # soft block or layout change: an "ok" run with nothing seen would mark everything stale
                 return ScrapeResult([], "error", f"search page had no listings ({final})")
-            todo = [l for l in found.values() if l.source_id not in self.known_ids][: self.max_details]
+            ranked = [
+                (p, i, l)
+                for i, l in enumerate(found.values())
+                if l.source_id not in self.known_ids and (p := detail_priority(l, area)) is not None
+            ]
+            todo = [l for _, _, l in sorted(ranked, key=lambda t: t[:2])][: self.max_details]
             for l in todo:
                 self.sleep(random.uniform(*self.delay))
                 final, html = fetch(l.url, 0)

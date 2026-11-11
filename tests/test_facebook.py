@@ -40,6 +40,8 @@ def test_login_not_complete_while_on_checkpoint_or_login_page():
 def test_area_has_facebook_url():
     assert SEARCH_URL.startswith("https://www.facebook.com/marketplace/108085075885850/propertyrentals?")
     assert "sortBy=creation_time_descend" in SEARCH_URL
+    # centred on Sala Al Jadida (OSM suburb centre 33.999,-6.743), 4 km: whole district, no Rabat
+    assert "latitude=33.999&longitude=-6.743&radius=4" in SEARCH_URL
 
 
 def test_parse_search_extracts_item_ids_titles_prices():
@@ -223,3 +225,44 @@ def test_search_page_with_no_listings_is_an_error_not_ok():
     s, _ = _scraper(FakeBrowser(pages={SEARCH_URL: '<html><script>{"USER_ID":"100000000000000"}</script></html>'}))
     result = s.scrape(AREA)
     assert result.status == "error" and "no listings" in result.error
+
+
+from hunter.scrapers.facebook import detail_priority
+
+
+def _card(title: str, city: str | None) -> RawListing:
+    return RawListing(source="facebook", source_id="1", area="sala-al-jadida", url="u", title=title, city=city)
+
+
+def test_detail_priority_orders_alias_then_city_then_unknown_and_skips_other_cities():
+    assert detail_priority(_card("شقة للكراء بسلا الجديدة", "Salé"), AREA) == 0
+    assert detail_priority(_card("Appartement Sala Al Jadida", None), AREA) == 0
+    assert detail_priority(_card("Appartement à Rabat près de Sala El Jadida", "Rabat"), AREA) == 0  # text wins
+    assert detail_priority(_card("Appartement à louer", "Salé"), AREA) == 1
+    assert detail_priority(_card("Appartement à louer", "Sale"), AREA) == 1
+    assert detail_priority(_card("Appartement à louer", None), AREA) == 2
+    assert detail_priority(_card("Appartement à louer", "Rabat"), AREA) is None
+    assert detail_priority(_card("Appartement à louer", "Sidi Bouqnadel"), AREA) is None
+
+
+def test_scrape_skips_detail_visits_for_other_cities_but_keeps_their_cards():
+    fb = FakeBrowser(pages={SEARCH_URL: SCROLLED})
+    s, _ = _scraper(fb, max_details=100)
+    result = s.scrape(AREA)
+    # Rabat cards whose text doesn't name the area (one Rabat card says "sala El jadida": text wins)
+    rabat = {
+        l.source_id for l in parse_search_html(SCROLLED, "x") if l.city == "Rabat" and detail_priority(l, AREA) is None
+    }
+    assert len(rabat) == 15
+    assert not any(u.split("/")[-2] in rabat for u in fb.detail_urls)
+    assert rabat <= {l.source_id for l in result.listings}
+    assert len(fb.detail_urls) == len(result.listings) - len(rabat)
+
+
+def test_scrape_spends_detail_budget_on_alias_mentions_first():
+    fb = FakeBrowser(pages={SEARCH_URL: SCROLLED})
+    s, _ = _scraper(fb, max_details=3)
+    s.scrape(AREA)
+    cards = {l.source_id: l for l in parse_search_html(SCROLLED, "x")}
+    visited = [cards[u.split("/")[-2]] for u in fb.detail_urls]
+    assert len(visited) == 3 and all(detail_priority(l, AREA) == 0 for l in visited)

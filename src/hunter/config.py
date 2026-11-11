@@ -25,12 +25,16 @@ AREAS: dict[str, Area] = {
         label="Sala Al Jadida",
         city="Salé",
         avito_url="https://www.avito.ma/fr/sale/sala_el_jadida/appartements-%C3%A0_louer",
-        # Salé (FB location id), 10 km radius covers Sala Al Jadida (~8 km from Salé's centroid), newest first
         aliases=(
             "sala al jadida", "sala el jadida", "sala jadida", "sala aljadida", "sala eljadida",
             "sale al jadida", "sale el jadida", "sale jadida", "sala jdida", "sla jdida", "sla el jadida",
             "salé la nouvelle", "sale la nouvelle", "سلا الجديدة", "سلا الجديده",
         ),
-        facebook_url="https://www.facebook.com/marketplace/108085075885850/propertyrentals?radius=10&sortBy=creation_time_descend&exact=false",
+        # Salé's FB location id, re-centred on Sala Al Jadida (OSM suburb centre) with a 4 km radius:
+        # FB's own query echoes buyLocation 33.999,-6.743 / radius 4000; recon: 54/54 cards in Salé, 0 Rabat.
+        facebook_url=(
+            "https://www.facebook.com/marketplace/108085075885850/propertyrentals"
+            "?latitude=33.999&longitude=-6.743&radius=4&sortBy=creation_time_descend&exact=false"
+        ),
     ),
 }
