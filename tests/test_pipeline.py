@@ -88,7 +88,8 @@ def test_crashing_scraper_records_error(tmp_path):
 
 def test_scraper_gets_known_ids(tmp_path):
     conn = storage.connect(tmp_path / "db")
-    pipeline.run_scrape(conn, "avito", AREA, Fake("avito", ScrapeResult([L("1", "Appartement à louer", 4000)], "ok")))
+    rows = [L("1", "Appartement à louer", 4000, description="2 chambres"), L("2", "Appartement à louer", 4100)]
+    pipeline.run_scrape(conn, "avito", AREA, Fake("avito", ScrapeResult(rows, "ok")))
     f = Fake("avito", ScrapeResult([], "ok"))
     pipeline.run_scrape(conn, "avito", AREA, f)
     assert f.known_ids == {"1"}

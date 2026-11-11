@@ -1,4 +1,25 @@
-from hunter.scrapers.facebook import is_logged_in_cookies
+from datetime import datetime
+from pathlib import Path
+
+from hunter.config import AREAS
+from hunter.models import RawListing
+from hunter.scrapers.facebook import (
+    FacebookScraper,
+    is_logged_in_cookies,
+    is_login_wall,
+    login_complete,
+    parse_detail_html,
+    parse_search_html,
+)
+
+FIX = Path(__file__).parent / "fixtures" / "facebook"
+SEARCH = (FIX / "search.html").read_text()
+SCROLLED = (FIX / "search_scrolled.html").read_text()
+DETAIL_A = (FIX / "item_1458637889755095.html").read_text()
+DETAIL_B = (FIX / "item_1673098407825317.html").read_text()
+LOGGED_OUT = (FIX / "logged_out.html").read_text()
+AREA = AREAS["sala-al-jadida"]
+SEARCH_URL = AREA.facebook_url
 
 
 def test_logged_in_cookie_detection():
@@ -8,11 +29,197 @@ def test_logged_in_cookie_detection():
 
 
 def test_login_not_complete_while_on_checkpoint_or_login_page():
-    from hunter.scrapers.facebook import login_complete
-
     ok = [{"name": "c_user", "value": "123"}]
     assert login_complete(ok, "https://www.facebook.com/")
     assert not login_complete(ok, "https://www.facebook.com/checkpoint/?next=x")
     assert not login_complete(ok, "https://www.facebook.com/two_step_verification/two_factor/")
     assert not login_complete(ok, "https://www.facebook.com/login/?next=x")
     assert not login_complete([], "https://www.facebook.com/")
+
+
+def test_area_has_facebook_url():
+    assert SEARCH_URL.startswith("https://www.facebook.com/marketplace/108085075885850/propertyrentals?")
+    assert "sortBy=creation_time_descend" in SEARCH_URL
+
+
+def test_parse_search_extracts_item_ids_titles_prices():
+    listings = parse_search_html(SEARCH, "sala-al-jadida")
+    assert len(listings) == 24  # feed only; the rentals-map teaser item is not part of the results
+    assert len({l.source_id for l in listings}) == 24
+    assert "2291426904697390" not in {l.source_id for l in listings}
+    for l in listings:
+        assert l.source == "facebook" and l.area == "sala-al-jadida" and l.title
+        assert l.url == f"https://www.facebook.com/marketplace/item/{l.source_id}/"
+        assert l.price_mad is None or l.price_mad > 0
+    a = next(l for l in listings if l.source_id == "1458637889755095")
+    assert a.price_mad == 5000
+    assert a.title.startswith("Superbe Appartement Haute Standing")
+    assert a.city == "Salé"
+    assert a.posted_at == datetime.fromtimestamp(1794402991)
+    assert a.photos and a.photos[0].startswith("https://scontent")
+
+
+def test_parse_search_scrolled_adds_dom_cards():
+    listings = parse_search_html(SCROLLED, "sala-al-jadida")
+    ids = {l.source_id for l in listings}
+    assert len(listings) >= 60
+    dom_only = next(l for l in listings if l.source_id == "2658016954648717")
+    assert dom_only.title == "للكراء"
+    assert dom_only.price_mad == 3500
+    assert dom_only.city == "Salé"
+    assert dom_only.photos
+    assert "1458637889755095" in ids
+
+
+def test_detail_adds_description():
+    base = parse_search_html(SEARCH, "sala-al-jadida")
+    base = next(l for l in base if l.source_id == "1458637889755095")
+    l = parse_detail_html(DETAIL_A, base)
+    assert l.description.startswith("Loyer mensuel : 5 000 DH")
+    assert l.surface_m2 == 85
+    assert l.bedrooms == 2
+    assert l.price_mad == 5000
+    assert l.property_type == "Property to rent"
+    assert len(l.photos) == 12
+    assert l.city == "Salé" and l.posted_at == base.posted_at
+
+
+def test_detail_for_other_item_is_ignored():
+    base = RawListing(source="facebook", source_id="999", area="a", url="u", title="t")
+    assert parse_detail_html(DETAIL_A, base) == base
+
+
+def test_login_wall_detected():
+    assert is_login_wall(LOGGED_OUT, SEARCH_URL)
+    assert not is_login_wall(SEARCH, SEARCH_URL)
+    assert not is_login_wall(DETAIL_A, "https://www.facebook.com/marketplace/item/1458637889755095/")
+    assert is_login_wall("<html></html>", "https://www.facebook.com/login/?next=x")
+    assert is_login_wall("<html></html>", "https://www.facebook.com/checkpoint/1501092823525282/")
+
+
+class FakeBrowser:
+    def __init__(self, pages: dict[str, str] | None = None, default_detail: str = DETAIL_A, fail: set[str] = frozenset()):
+        self.pages = pages or {}
+        self.default_detail = default_detail
+        self.fail = fail
+        self.calls: list[tuple[str, int]] = []
+
+    def __call__(self, url: str, scrolls: int) -> tuple[str, str]:
+        self.calls.append((url, scrolls))
+        if url in self.fail:
+            raise RuntimeError("net down")
+        if url in self.pages:
+            return url, self.pages[url]
+        if url == SEARCH_URL:
+            return url, SEARCH
+        return url, self.default_detail
+
+    @property
+    def detail_urls(self):
+        return [u for u, _ in self.calls if "/marketplace/item/" in u]
+
+
+def _scraper(fetch, **kw):
+    sleeps = []
+    s = FacebookScraper(Path("/nonexistent"), fetch=fetch, sleep=sleeps.append, **kw)
+    return s, sleeps
+
+
+def test_scrape_respects_max_details_and_prefers_unknown_ids():
+    all_ids = [l.source_id for l in parse_search_html(SEARCH, "x")]
+    known = set(all_ids[:20])
+    fb = FakeBrowser()
+    s, sleeps = _scraper(fb, max_details=3, known_ids=known)
+    result = s.scrape(AREA)
+    assert result.status == "ok"
+    assert len(result.listings) == 24
+    assert fb.calls[0] == (SEARCH_URL, s.scrolls) and s.scrolls >= 3
+    assert len(fb.detail_urls) == 3
+    assert all(u.split("/")[-2] not in known for u in fb.detail_urls)
+    assert len(sleeps) == 3 and all(2 <= d <= 6 for d in sleeps)
+
+
+def test_scrape_skips_known_ids_entirely():
+    all_ids = {l.source_id for l in parse_search_html(SEARCH, "x")}
+    fb = FakeBrowser()
+    s, _ = _scraper(fb, max_details=30, known_ids=all_ids)
+    assert s.scrape(AREA).status == "ok"
+    assert fb.detail_urls == []
+
+
+def test_login_wall_midrun_returns_partial_and_login_required():
+    fb = FakeBrowser()
+    calls = {"n": 0}
+
+    def fetch(url, scrolls):
+        if "/marketplace/item/" in url:
+            calls["n"] += 1
+            if calls["n"] == 2:
+                return "https://www.facebook.com/checkpoint/123/", "<html></html>"
+        return fb(url, scrolls)
+
+    s, _ = _scraper(fetch, max_details=10)
+    result = s.scrape(AREA)
+    assert result.status == "login_required"
+    assert len(result.listings) == 24
+    assert calls["n"] == 2  # stopped right at the wall, no retry
+    assert result.error
+
+
+def test_login_wall_on_search_page():
+    s, _ = _scraper(FakeBrowser(pages={SEARCH_URL: LOGGED_OUT}))
+    result = s.scrape(AREA)
+    assert result.status == "login_required" and result.listings == []
+
+
+def test_detail_failure_returns_error_with_partial():
+    first = [l for l in parse_search_html(SEARCH, "x")][0]
+    s, _ = _scraper(FakeBrowser(fail={first.url}), max_details=5)
+    result = s.scrape(AREA)
+    assert result.status == "error" and "net down" in result.error
+    assert len(result.listings) == 24
+
+
+def test_missing_profile_dir_means_login_required(tmp_path):
+    s = FacebookScraper(tmp_path / "nope")
+    result = s.scrape(AREA)
+    assert result.status == "login_required"
+    assert "login-facebook" in result.error
+
+
+def test_dom_card_multiline_title_keeps_location_last():
+    html = (
+        '<div role="main"><a href="/marketplace/item/42/?ref=x"><img src="https://scontent/x.jpg">'
+        "<span>MAD3,000</span><span>Appartement à louer</span><span>(Bla frach)</span><span>Salé</span></a></div>"
+    )
+    [l] = parse_search_html(html, "a")
+    assert l.title == "Appartement à louer (Bla frach)"
+    assert l.city == "Salé" and l.price_mad == 3000
+
+
+import pytest
+
+from hunter.scrapers.facebook import _from_card
+
+
+@pytest.mark.parametrize(
+    "lines,title,price,city",
+    [
+        (["MAD4,000", "Appartement 4000dh Sala Jadida", "Salé"], "Appartement 4000dh Sala Jadida", 4000, "Salé"),
+        (["MAD3,500", "MAD4,000", "Appartement", "Salé"], "Appartement", 3500, "Salé"),  # struck-through old price
+        (["Free", "Appartement en location", "Salé"], "Appartement en location", None, "Salé"),
+        (["Free", "MAD340,000", "سيدي علال شقة", "Salé"], "سيدي علال شقة", 340000, "Salé"),
+        (["Madinat Al Irfane 2 chambres", "Rabat, Morocco"], "Madinat Al Irfane 2 chambres", None, "Rabat"),
+        (["Prix réduit", "MAD3,000", "Appartement", "Salé"], "Appartement", 3000, "Salé"),
+        (["3 500 MAD", "Appartement a louer 7000 dhs", "Salé"], "Appartement a louer 7000 dhs", 3500, "Salé"),
+    ],
+)
+def test_dom_card_price_and_title_lines(lines, title, price, city):
+    l = _from_card("1", lines, None, "a")
+    assert (l.title, l.price_mad, l.city) == (title, price, city)
+
+
+def test_search_page_with_no_listings_is_an_error_not_ok():
+    s, _ = _scraper(FakeBrowser(pages={SEARCH_URL: '<html><script>{"USER_ID":"100000000000000"}</script></html>'}))
+    result = s.scrape(AREA)
+    assert result.status == "error" and "no listings" in result.error

@@ -23,6 +23,7 @@ AREAS: dict[str, Area] = {
         label="Sala Al Jadida",
         city="Salé",
         avito_url="https://www.avito.ma/fr/sale/sala_el_jadida/appartements-%C3%A0_louer",
-        facebook_url="",
+        # Salé (FB location id), 10 km radius covers Sala Al Jadida (~8 km from Salé's centroid), newest first
+        facebook_url="https://www.facebook.com/marketplace/108085075885850/propertyrentals?radius=10&sortBy=creation_time_descend&exact=false",
     ),
 }

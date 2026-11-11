@@ -26,7 +26,10 @@ def _avito() -> Scraper:
 def _facebook() -> Scraper:
     from .scrapers.facebook import FacebookScraper
 
-    return FacebookScraper(config.PROFILE_DIR)
+    return FacebookScraper(_profile_dir)
+
+
+_profile_dir = config.PROFILE_DIR  # overridable with `--profile-dir` on scrape
 
 
 SCRAPERS: dict[str, Callable[[], Scraper]] = {"avito": _avito, "facebook": _facebook}
@@ -46,6 +49,8 @@ def run_one(conn, source: str, area: config.Area) -> ScrapeResult:
 
 
 def _cmd_scrape(args) -> int:
+    global _profile_dir
+    _profile_dir = args.profile_dir
     conn = storage.connect(args.db)
     area = config.AREAS[args.area]
     sources = [args.source] if args.source else list(SCRAPERS)
@@ -87,6 +92,7 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("scrape", help="scrape listings into the database")
     s.add_argument("--area", default="sala-al-jadida", choices=sorted(config.AREAS))
     s.add_argument("--source", choices=sorted(SCRAPERS))
+    s.add_argument("--profile-dir", type=Path, default=config.PROFILE_DIR, help="Facebook browser profile")
     s.set_defaults(func=_cmd_scrape)
 
     l = sub.add_parser("login-facebook", help="open a browser to log in to Facebook once")

@@ -38,7 +38,10 @@ def refresh_annotations(conn) -> None:
 def run_scrape(conn, source: str, area: config.Area, scraper=None) -> ScrapeResult:
     scraper = scraper or _make_scraper(source)
     if hasattr(scraper, "known_ids"):
-        scraper.known_ids = {r.source_id for r in storage.all_rows(conn, source) if r.area == area.slug}
+        # "known" = we already have its detail-page data; search-only rows still need a visit
+        scraper.known_ids = {
+            r.source_id for r in storage.all_rows(conn, source) if r.area == area.slug and r.description
+        }
     try:
         result = scraper.scrape(area)
     except Exception as e:  # a crashing scraper must still leave a run record
