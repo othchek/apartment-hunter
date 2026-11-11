@@ -1,0 +1,20 @@
+# Apartment Hunter: local listings page on http://127.0.0.1:8765 + scheduled scrapes
+# (Avito every 3 h, Facebook at most every 12 h). systemd USER unit, started with your session.
+# Install with deploy/install.sh; logs: journalctl --user -u apartment-hunter -f
+#
+# Facebook runs headless with the persistent profile in browser-profile/ (no display needed).
+# Logging in is never automated: run `uv run hunter login-facebook` by hand when asked.
+
+[Unit]
+Description=Apartment Hunter (rental listings page and scheduled scrapes)
+
+[Service]
+Type=simple
+WorkingDirectory=/home/othman/Projects/apartment-hunter
+ExecStart=/home/othman/.local/bin/uv run hunter serve --port 8765
+Restart=on-failure
+RestartSec=30
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=default.target

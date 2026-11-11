@@ -1,4 +1,4 @@
-"""Command line: `hunter login-facebook | scrape | serve`."""
+"""Command line: `hunter login-facebook | scrape | serve | status`."""
 from __future__ import annotations
 
 import argparse
@@ -84,6 +84,35 @@ def _cmd_serve(args) -> int:
     return 0
 
 
+def _service_reachable(port: int) -> bool:
+    import httpx
+
+    try:
+        return httpx.get(f"http://127.0.0.1:{port}/api/status", timeout=2).status_code < 500
+    except httpx.HTTPError:
+        return False
+
+
+def _cmd_status(args) -> int:
+    runs = storage.last_runs(storage.connect(args.db))
+    if not runs:
+        print("no scrapes yet")
+    for r in runs:
+        when = datetime.fromisoformat(r["finished_at"]).strftime("%Y-%m-%d %H:%M")
+        line = f"{r['source']:<9} {when}  {r['status']:<15} {r['count']} listings  ({r['area']})"
+        if r["error"]:
+            line += f"  error: {r['error']}"
+        print(line)
+    if any(r["source"] == "facebook" and r["status"] == "login_required" for r in runs):
+        print("Facebook needs you to log in again: run `uv run hunter login-facebook`")
+    url = f"http://127.0.0.1:{args.port}"
+    if _service_reachable(args.port):
+        print(f"service: running on {url}")
+    else:
+        print(f"service: not reachable on {url} (journalctl --user -u apartment-hunter -n 50)")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="hunter")
     p.add_argument("--db", type=Path, default=config.DB_PATH, help="SQLite database path")
@@ -103,6 +132,10 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--port", type=int, default=8765)
     v.add_argument("--no-schedule", action="store_true", help="don't scrape automatically in the background")
     v.set_defaults(func=_cmd_serve)
+
+    st = sub.add_parser("status", help="last scrape per source and whether the service is up")
+    st.add_argument("--port", type=int, default=8765)
+    st.set_defaults(func=_cmd_status)
 
     args = p.parse_args(argv)
     return args.func(args)
