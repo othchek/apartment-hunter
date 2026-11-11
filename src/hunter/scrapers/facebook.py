@@ -16,6 +16,14 @@ def is_logged_in_cookies(cookies: list[dict]) -> bool:
     return any(c.get("name") == "c_user" and c.get("value") for c in cookies)
 
 
+_NOT_DONE_URL_PARTS = ("/login", "/checkpoint", "two_step_verification", "two_factor", "/recover")
+
+
+def login_complete(cookies: list[dict], url: str) -> bool:
+    """Logged-in cookie present AND not still on a login / 2FA / checkpoint page."""
+    return is_logged_in_cookies(cookies) and not any(p in url for p in _NOT_DONE_URL_PARTS)
+
+
 def login_interactive(profile_dir: Path, timeout_s: float = 600) -> None:
     """Open a headed persistent Chromium on facebook.com/login.
 
@@ -36,7 +44,7 @@ def login_interactive(profile_dir: Path, timeout_s: float = 600) -> None:
                 if not ctx.pages:
                     print("Browser closed.")
                     return
-                if is_logged_in_cookies(ctx.cookies("https://www.facebook.com")):
+                if login_complete(ctx.cookies("https://www.facebook.com"), ctx.pages[-1].url):
                     print("Logged in to Facebook — session saved in the profile. Closing in 5 s.")
                     time.sleep(5)
                     return
