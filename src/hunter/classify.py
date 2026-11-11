@@ -60,6 +60,7 @@ _PERIODS = {
 _PERIOD_ANY = "|".join(f"(?P<{k}>{v})" for k, v in _PERIODS.items())
 _MILLIONS = re.compile(r"(?<![\d.,])(\d+(?:[.,]\d+)?) ?(?:millions?|mlayn|mlyon|mlyoun|مليون|ملايين)")
 _AMOUNT = re.compile(rf"{_NUM} ?(?P<cur>{_CUR}(?![a-z]))? ?(?:{_PERIOD_ANY})?")
+_TERM_CTX = re.compile(r"(longue duree|long terme|a l'annee|annuel(?:le)?|courte duree|court terme)")
 _PRICE_WORD = re.compile(r"(?:loyer|prix|price|tamane|taman|الثمن|ثمن|السومه|السومة|kra|a louer|location|rent)\W*$")
 
 
@@ -82,8 +83,8 @@ def extract_price_hint(text: str) -> tuple[int, str | None] | None:
     if m:
         n = float(m.group(1).replace(",", "."))
         return (round(n * 10_000) if n >= 10 else round(n * 1_000_000)), "total"
-    cands: list[tuple[int, str | None, bool]] = []
-    for m in _AMOUNT.finditer(t):
+    cands: list[tuple[int, str | None, tuple]] = []
+    for idx, m in enumerate(_AMOUNT.finditer(t)):
         period = next((k for k in _PERIODS if m.group(k)), None)
         if not (m.group("cur") or period):
             continue
@@ -91,13 +92,17 @@ def extract_price_hint(text: str) -> tuple[int, str | None] | None:
         if digits.startswith("0") and len(digits) >= 9:
             continue  # phone number
         named = bool(_PRICE_WORD.search(t[max(0, m.start() - 25) : m.start()]))
-        cands.append((int(digits), period, named))
+        # "Longue durée : 7 500 DH/mois. Courte durée : 8 500 DH/mois" → the long-term figure
+        terms = _TERM_CTX.findall(t[max(0, m.start() - 30) : m.start()])
+        term = 0 if not terms else (1 if terms[-1] in ("longue duree", "long terme", "a l'annee", "annuel", "annuelle") else -1)
+        score = (term, period == "month", period is not None, named)
+        cands.append((int(digits), period, score))
     if not cands:
         return None
-    for pick in ([c for c in cands if c[1]], [c for c in cands if c[2]]):
-        if pick:
-            return pick[0][0], pick[0][1]
-    best = max(cands, key=lambda c: c[0])
+    best_score = max(c[2] for c in cands)
+    tied = [c for c in cands if c[2] == best_score]
+    # among equals: first one stated with a period / price word; otherwise the largest amount
+    best = tied[0] if (best_score[2] or best_score[3]) else max(tied, key=lambda c: c[0])
     return best[0], best[1]
 
 
@@ -125,7 +130,7 @@ def _find(patterns: list[str], text: str) -> str | None:
     return None
 
 
-APARTMENT = [r"\bappartements?\b", r"\bappart\b", r"\bappt\b", r"\bapartment\b", r"\bflat\b", r"\bstudios?\b",
+APARTMENT = [r"\bappartements?\b", r"\bappart\b", r"\bappt\b", r"\bapt\b", r"\bapartment\b", r"\bflat\b", r"\bstudios?\b",
              r"\bduplex\b", r"شق[ةه]", r"\bchqa\b", r"\bche9a\b", r"\bchka\b", r"\bche?qq?a\b"]
 
 HOUSE = [r"\bvillas?\b", r"\bmaisons?\b", r"(?<!hay )(?<!quartier )\briy?ad\b", r"\bhouse\b", r"فيلا",
@@ -133,12 +138,21 @@ HOUSE = [r"\bvillas?\b", r"\bmaisons?\b", r"(?<!hay )(?<!quartier )\briy?ad\b", 
          r"\bdar (?:lil|l|li|lel|lkra|kra|kbira|sghira|mferda|meublee?)\b"]
 FLOOR_OF_HOUSE = r"\b(?:etage|niveau|rdc|rez de chaussee|rez-de-chaussee)\b.{0,12}\b(?:villa|maison)\b"
 
-ROOM_ALWAYS = [r"\bcoloc(?:ation|ataires?)?\b", r"\bshared (?:flat|apartment|room)\b",
-               r"\bchambres? (?:dans|en) (?:un |une |l')?(?:appartement|appart|colocation)\b",
-               r"\bbit f (?:chqa|che9a|chka|appart)", r"غرف[ةه] (?:في|ف) شق[ةه]", r"\broom for rent\b"]
 _NOT_SALON = r"(?!\s*(?:\+|et|w|,|-|&)?\s*(?:salon|sejour|cuisine))"  # "chambre salon" = 1-bedroom flat
-ROOM_WITHOUT_APARTMENT = [rf"^(?:une |1 )?chambres?\b{_NOT_SALON}",
-                          r"\bchambres? (?:a louer|meublee?s?|pour|disponibles?|libres?)\b",
+# A single room is what is offered — room_or_shared even when the ad also says "appartement".
+ROOM_OFFER = [rf"^chambres?\b{_NOT_SALON}",
+              r"\bchambres? (?:dans|en) (?:un |une |l')?(?:appartement|appart|colocation)\b",
+              r"\bune chambre (?:dans|a louer dans|libre dans|disponible dans)\b",
+              r"\bcherche (?:un |une |des |deux |2 )?colocataires?\b", r"\bplaces? (?:en|dans une?) colocation\b",
+              r"\b(?:appartement|appart|logement) (?:a partager )?en colocation\b",
+              r"\bbit f (?:chqa|che9a|chka|appart)", r"غرف[ةه] (?:في|ف) شق[ةه]", r"\broom for rent\b",
+              r"\bshared (?:flat|apartment|room)\b"]
+# Colocation vocabulary: means a room only when the ad does not offer a whole apartment.
+COLOC_WORDS = [r"\bcoloc(?:ation|ataires?)?\b"]
+_N = r"(?:\d+|deux|trois|quatre|cinq|زوج|جوج|ثلاث)"
+WHOLE_FLAT = (r"(?:\bappartements?\b|\bappart\b|\bappt?\b|شق[ةه]|\bchqa\b|\bche9a\b)"
+              rf".{{0,40}}?(?:\b{_N} ?(?:chambres|pieces|ch|bit|غرف)\b)")
+ROOM_WITHOUT_APARTMENT = [r"\bchambres? (?:a louer|meublee?s?|pour|disponibles?|libres?)\b",
                           r"\bbit (?:lil|l|li|lel)? ?kra\b", r"\bbit l ?talib", r"غرف[ةه]"]
 
 # Phrases that mean short-term on their own, whatever the price.
@@ -199,16 +213,22 @@ def classify(l: RawListing) -> Classification:
         return Classification("house_villa", [f'House/villa, not an apartment: title says "{w}"'])
 
     # 2. single room / colocation
-    w = _find(ROOM_ALWAYS, text)
+    notes: list[str] = []
+    w = _find(ROOM_OFFER[:1], title) or _find(ROOM_OFFER[1:], text)
     if w:
-        return Classification("room_or_shared", [f'Room or colocation: mentions "{w}"'])
+        return Classification("room_or_shared", [f'Single room offered: mentions "{w}"'])
+    w = _find(COLOC_WORDS, text)
+    if w:
+        if has_apartment or re.search(WHOLE_FLAT, text):
+            notes.append(f'Mentions "{w}" but offers a whole apartment')
+        else:
+            return Classification("room_or_shared", [f'Room or colocation: mentions "{w}"'])
     if not has_apartment:
         w = _find(ROOM_WITHOUT_APARTMENT, title)
         if w:
             return Classification("room_or_shared", [f'Single room, not a whole apartment: title says "{w}"'])
 
     monthly_word = _find(MONTHLY_STRONG, text) or (period == "month" and "per month")
-    notes: list[str] = []
 
     # 3. short-term / daily
     short_reason = None
@@ -229,7 +249,7 @@ def classify(l: RawListing) -> Classification:
             return Classification("rental_monthly", [
                 f'Monthly rental: mentions "{monthly_word}" and {_fmt(price)} MAD fits a monthly rent',
                 f"Note: also offered short-term ({short_reason.split(': ', 1)[1]})",
-            ])
+            ] + notes)
         return Classification("short_term", [short_reason])
 
     # 4. sale

@@ -153,3 +153,19 @@ def test_non_http_listing_url_is_dropped(tmp_path):
     conn.close()
     ls = TestClient(create_app(tmp_path / "x.db")).get("/api/listings").json()["listings"]
     assert ls[0]["url"] is None
+
+
+
+def test_price_hint_exposed_when_price_missing(tmp_path):
+    conn = storage.connect(tmp_path / "h.db")
+    l = raw("h1", "Appartement meublé", None, bedrooms=2)
+    l.description = "Longue durée : 7 500 DH/mois. Courte durée : 8 500 DH/mois"
+    m = raw("h2", "Appartement à louer", 4500, bedrooms=2)
+    m.description = "Loyer 4500 dh"
+    for i in storage.upsert_listings(conn, [l, m], NOW):
+        storage.set_classification(conn, i, Classification("rental_monthly", ["x"]))
+    conn.close()
+    ls = {x["title"]: x for x in TestClient(create_app(tmp_path / "h.db")).get("/api/listings").json()["listings"]}
+    assert ls["Appartement meublé"]["price_hint_mad"] == 7500
+    assert ls["Appartement meublé"]["price_hint_period"] == "month"
+    assert ls["Appartement à louer"]["price_hint_mad"] is None  # only when price_mad is missing

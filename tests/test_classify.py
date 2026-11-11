@@ -244,3 +244,48 @@ def test_bogus_tiny_source_price_falls_back_to_text_millions():
 )
 def test_extract_price_hint_review_cases(text, expected):
     assert extract_price_hint(text) == expected
+
+
+
+# --- live-run fixes (supervisor fix 1) ------------------------------------------
+
+UIR = ("Bel appartement de 2 chambres entièrement meublé, salon, cuisine équipée, à 5 min de l'UIR et de "
+       "Technopolis. Parfait pour étudiants ou jeunes professionnels, possibilité colocataires.")
+
+
+def test_whole_flat_mentioning_colocataires_is_rental():
+    c = classify(L("Magnifique Apt 2 chambres - 5min UIR/technopolis", 6000, UIR))
+    assert c.category == "rental_monthly", c.reasons
+    assert any("whole apartment" in r for r in c.reasons)
+
+
+@pytest.mark.parametrize(
+    "title,description",
+    [
+        ("Appartement 3 chambres", "Je cherche colocataire pour une chambre libre"),
+        ("Chambre à louer dans appartement", "Pour étudiante, tout inclus"),
+        ("Appartement meublé", "Une chambre dans un appartement partagé, pour étudiant"),
+        ("Place en colocation Sala Al Jadida", "Appartement 3 chambres, il reste une place"),
+        ("Logement étudiant", "Chambre meublée à louer, colocation avec 2 étudiantes"),
+    ],
+)
+def test_single_room_offers_still_room_or_shared(title, description):
+    assert classify(L(title, 1500, description)).category == "room_or_shared"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Longue durée : 7 500 DH/mois. Courte durée : 8 500 DH/mois",
+        "Courte durée : 8 500 DH/mois. Longue durée : 7 500 DH/mois",
+        "Courte durée 350 dh la nuit, longue durée 7500 dh par mois",
+    ],
+)
+def test_price_hint_prefers_long_term_monthly_figure(text):
+    assert extract_price_hint(text) == (7500, "month")
+
+
+def test_long_and_short_term_offer_without_price_stays_rental():
+    c = classify(L("Appartement meublé Sala Al Jadida", None,
+                   "Courte durée : 8 500 DH/mois. Longue durée : 7 500 DH/mois"))
+    assert c.category == "rental_monthly", c.reasons

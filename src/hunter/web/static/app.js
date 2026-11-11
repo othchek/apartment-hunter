@@ -73,13 +73,16 @@
     return "";
   }
   function priceParts(l) {
-    if (l.price_mad == null) return ["Price on request", ""];
+    const fromText = l.price_mad == null && l.price_hint_mad != null;
+    const amount = fromText ? l.price_hint_mad : l.price_mad;
+    const period = fromText ? l.price_hint_period : l.price_period;
+    if (amount == null) return ["Price on request", "", false];
     const cat = l.effective_category;
     let per = "/ month";
-    if (l.price_period === "day") per = "/ night";
-    else if (l.price_period === "week") per = "/ week";
-    else if (l.price_period === "total" || cat === "sale" || cat === "short_term" || l.price_mad > 20000) per = "";
-    return [`${fmtMAD(l.price_mad)} MAD`, per];
+    if (period === "day") per = "/ night";
+    else if (period === "week") per = "/ week";
+    else if (period === "total" || cat === "sale" || cat === "short_term" || amount > 20000) per = "";
+    return [`${fromText ? "≈ " : ""}${fmtMAD(amount)} MAD`, per, fromText];
   }
 
   // ------------------------------------------------------------------ filters UI
@@ -279,8 +282,9 @@
     }
 
     // price + source
-    const [amount, per] = priceParts(l);
+    const [amount, per, fromText] = priceParts(l);
     const price = $(".price", el);
+    if (fromText) price.title = "No price field — amount read from the listing text";
     const b = document.createElement("b"); b.textContent = amount;
     const s = document.createElement("span"); s.textContent = per;
     price.append(b, s);
