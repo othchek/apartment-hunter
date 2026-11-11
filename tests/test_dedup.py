@@ -87,3 +87,34 @@ def test_different_categories_never_duplicates():
 def test_never_maps_row_to_itself():
     a = R(1, "Appartement 2 chambres à louer Sala Al Jadida", 4500, surface=80)
     assert find_duplicates([a]) == {}
+
+
+def R2(*a, stale=False, hood=None, **k):
+    r = R(*a, **k)
+    r.stale, r.neighbourhood = stale, hood
+    return r
+
+
+def test_live_repost_is_root_over_stale_original():
+    a = R2(1, "Appartement 2 chambres à louer Sala Al Jadida", 4500, surface=80, stale=True)
+    b = R2(2, "Appartement 2 chambres à louer Sala Al Jadida", 4500, surface=80, days=10)
+    assert find_duplicates([a, b]) == {1: 2}
+
+
+def test_common_placeholder_photo_does_not_merge():
+    ph = "https://cdn.test/static/no-image-placeholder.png"
+    rows = [R(1, "Appartement 3 chambres", 4000, photos=[ph]), R(2, "Studio meublé", 2000, photos=[ph], days=1),
+            R(3, "Bel appart lil kra", 5200, photos=[ph], days=2)]
+    assert find_duplicates(rows) == {}
+
+
+def test_shared_photo_with_very_different_price_not_duplicate():
+    p = "https://content.avito.ma/classifieds/images/10093847561-a8f3c2.jpg"
+    assert find_duplicates([R(1, "Appartement 3 chambres", 4000, photos=[p]),
+                            R(2, "Studio meublé", 2000, photos=[p], days=1)]) == {}
+
+
+def test_same_source_different_neighbourhood_not_duplicate():
+    a = R2(1, "Appartement 2 chambres à louer Sala Al Jadida", 3000, bedrooms=2, hood="Secteur 1")
+    b = R2(2, "Appartement 2 chambres à louer Sala Al Jadida", 3000, bedrooms=2, hood="Secteur 9", days=1)
+    assert find_duplicates([a, b]) == {}

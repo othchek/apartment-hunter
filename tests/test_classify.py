@@ -167,3 +167,80 @@ def test_normalize_keeps_arabic_and_unifies_alef():
 )
 def test_extract_price_hint(text, expected):
     assert extract_price_hint(text) == expected
+
+
+# --- final-review regressions -------------------------------------------------
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Ensoleillé toute la journée, 3 chambres",          # C1: everyday phrases are not short-term signals
+        "Visite possible le week-end",
+        "Endroit calme la nuit",
+        "Sécurité 24h/24, gardien la nuit",
+        "idéal pour les vacances scolaires",
+        "خدمة يومية",
+        "Gardien b nhar",
+        "Femme de ménage disponible 100 dh par jour",       # C2: a per-day amount about something else
+        "Parking 20dh/jour à côté",
+        "Pas pour la location courte durée",                # I2: negations
+        "pas pour airbnb",
+        "Interdit pour airbnb",
+        "ne convient pas pour colocation",
+        "non à la colocation",
+        "ممنوع الكراء لليلة",
+        "لا للكراء اليومي",
+    ],
+)
+def test_real_monthly_rental_not_hidden_by_description(description):
+    c = classify(L("Appartement à louer", 4000, description))
+    assert c.category == "rental_monthly", c.reasons
+
+
+@pytest.mark.parametrize(
+    "title,price,description,expected",
+    [
+        ("Appartement à vendre non meublé", None, None, "sale"),                # I2: "non" after keyword ≠ negation
+        ("Appartement à vendre non loin de la plage", None, None, "sale"),
+        ("Colocation non fumeur", 1500, None, "room_or_shared"),
+        ("Location vacances non meublée", None, None, "short_term"),
+        ("Appartement à louer", None, "Syndic 200dh. Loyer 4000dh", "rental_monthly"),   # I1
+        ("Appartement à louer", None, "Prix 3,500 DH", "rental_monthly"),
+        ("Appartement à louer", None, "à titre indicatif, 3 chambres", "rental_monthly"),  # I3
+        ("Appartement à louer, immeuble titré", None, None, "rental_monthly"),
+        ("Appartement à louer", None, "Proche du centre de vente", "rental_monthly"),
+        ("Vente appartement Sala Al Jadida", None, None, "sale"),
+        ("Chambre + salon à louer", 2500, None, "rental_monthly"),             # I4
+        ("Chambre salon cuisine à louer", 1800, None, "rental_monthly"),
+        ("Logement social 14 millions", None, None, "sale"),                    # I5
+        ("Appartement à louer", 140000, None, "sale"),
+        ("Studio à louer", 1400, None, "unknown"),                              # between nightly and monthly bands
+        ("Appartement meublé pour weekend", None, None, "short_term"),
+        ("Location courte durée", 4000, None, "short_term"),
+    ],
+)
+def test_review_regressions(title, price, description, expected):
+    c = classify(L(title, price, description))
+    assert c.category == expected, c.reasons
+
+
+def test_text_millions_ignored_when_source_price_differs():
+    c = classify(L("Appartement à louer", 4500, "Résidence de standing, projet de 2 millions"))
+    assert c.category == "rental_monthly", c.reasons
+
+
+def test_bogus_tiny_source_price_falls_back_to_text_millions():
+    assert classify(L("Appartement", 85, "prix 85 millions")).category == "sale"
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("Syndic 200dh. Loyer 4000dh", (4000, None)),
+        ("Prix 3,500 DH", (3500, None)),
+        ("contact: 0661 234 567 dh", None),
+        ("loyer 4500,00 dh", (4500, None)),
+    ],
+)
+def test_extract_price_hint_review_cases(text, expected):
+    assert extract_price_hint(text) == expected

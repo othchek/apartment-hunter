@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
@@ -33,11 +34,16 @@ def _iso(dt: datetime | None) -> str | None:
     return dt.isoformat() if dt else None
 
 
+def _safe_url(url: str | None) -> str | None:
+    """Only http(s) links reach the page — a scraped "javascript:" URL must never become an href."""
+    return url if url and urlsplit(url).scheme in ("http", "https") else None
+
+
 def listing_json(r: ListingRow, now: datetime) -> dict[str, Any]:
     return {
         "id": r.id,
         "title": r.title,
-        "url": r.url,
+        "url": _safe_url(r.url),
         "price_mad": r.price_mad,
         "price_period": r.price_period,
         "effective_rooms": r.effective_rooms,
@@ -48,7 +54,7 @@ def listing_json(r: ListingRow, now: datetime) -> dict[str, Any]:
         "neighbourhood": r.neighbourhood,
         "city": r.city,
         "source": r.source,
-        "photos": r.photos,
+        "photos": [p for p in r.photos if _safe_url(p)],
         "first_seen": _iso(r.first_seen),
         "posted_at": _iso(r.posted_at),
         "is_new": r.first_seen >= now - NEW_WITHIN,

@@ -142,3 +142,14 @@ def test_status_flags_facebook_login_required(db):
 
 def test_status_ok_when_no_runs(client):
     assert client.get("/api/status").json() == {"runs": [], "facebook_login_required": False}
+
+
+def test_non_http_listing_url_is_dropped(tmp_path):
+    conn = storage.connect(tmp_path / "x.db")
+    l = raw("js", "Appartement à louer", 4500, bedrooms=2)
+    l.url = "javascript:alert(1)"
+    (i,) = storage.upsert_listings(conn, [l], NOW)
+    storage.set_classification(conn, i, Classification("rental_monthly", ["x"]))
+    conn.close()
+    ls = TestClient(create_app(tmp_path / "x.db")).get("/api/listings").json()["listings"]
+    assert ls[0]["url"] is None

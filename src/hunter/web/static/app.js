@@ -78,7 +78,7 @@
     let per = "/ month";
     if (l.price_period === "day") per = "/ night";
     else if (l.price_period === "week") per = "/ week";
-    else if (l.price_period === "total" || cat === "sale" || cat === "short_term" || l.price_mad >= 200000) per = "";
+    else if (l.price_period === "total" || cat === "sale" || cat === "short_term" || l.price_mad > 20000) per = "";
     return [`${fmtMAD(l.price_mad)} MAD`, per];
   }
 
@@ -256,8 +256,7 @@
 
     const media = $(".media", el);
     const img = $("img", media);
-    media.href = l.url;
-    $(".title", el).href = l.url;
+    if (l.url) { media.href = l.url; $(".title", el).href = l.url; } // server only sends http(s) URLs
     $(".title", el).textContent = l.title;
     $(".title", el).title = l.title;
 
