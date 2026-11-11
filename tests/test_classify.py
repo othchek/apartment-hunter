@@ -1,0 +1,246 @@
+import pytest
+
+from hunter.classify import classify, extract_price_hint, normalize
+from hunter.models import RawListing
+
+
+def L(title, price=None, description=None, period=None, property_type=None):
+    return RawListing(
+        source="avito",
+        source_id="x",
+        area="sala-al-jadida",
+        url="https://example.test/x",
+        title=title,
+        description=description,
+        price_mad=price,
+        price_period=period,
+        property_type=property_type,
+    )
+
+
+CASES = [
+    # --- monthly rentals: French ---
+    ("Appartement 2 chambres à louer Sala Al Jadida", 4500, None, "rental_monthly"),
+    ("Appartement à louer", 3800, None, "rental_monthly"),
+    ("Location appartement 3 pièces", None, "Loyer 4000 dh par mois", "rental_monthly"),
+    ("Bel appartement meublé à louer longue durée", 6000, "Pas de location courte durée.", "rental_monthly"),
+    ("Appartement à louer 2 chambres", 4000, "Colocation non acceptée, famille uniquement", "rental_monthly"),
+    ("Appartement à louer Hay Riad", 7000, None, "rental_monthly"),
+    ("Appartement 3 chambres à louer", 4500, "Pour famille, pas de location à la nuit", "rental_monthly"),
+    ("Appartement à louer", 4000, "Pas de location à la journée ni de colocation", "rental_monthly"),
+    ("Appartement résidence Dar Essalam à louer", 4200, None, "rental_monthly"),
+    ("Étage de villa à louer Sala Al Jadida", 5000, None, "rental_monthly"),
+    ("Studio meublé", 2500, "Disponible, 2500dh/mois", "rental_monthly"),
+    ("APPARTEMENT A LOUER", None, "prix 5 000 DH / mois", "rental_monthly"),
+    ("Appartement", 4500, None, "rental_monthly"),  # price alone fits monthly band
+    ("Appartement", 3000, None, "rental_monthly"),
+    ("Appartement 2 chambres", 4500, None, "rental_monthly"),
+    ("Appartement vide", 4000, None, "rental_monthly"),
+    # --- monthly rentals: English ---
+    ("2 bedroom flat for rent", 5000, None, "rental_monthly"),
+    # --- monthly rentals: Arabic script ---
+    ("شقة للكراء بسلا الجديدة", 3500, None, "rental_monthly"),
+    ("شقة للإيجار", None, "الثمن 4000 درهم شهريا", "rental_monthly"),
+    ("شقة مفروشة للكراء", 5000, None, "rental_monthly"),
+    # --- monthly rentals: Darija in Latin script ---
+    ("Appart lil kra 3 bit", None, None, "rental_monthly"),
+    ("chqa lkra f sala jadida", None, None, "rental_monthly"),
+    ("Che9a lil kra 2 bit w salon", 3000, None, "rental_monthly"),
+    ("appartement l kra", None, "4500dh f chhar", "rental_monthly"),
+    # --- sales ---
+    ("Appartement à louer", 950000, None, "sale"),
+    ("Appartement à vendre 85 millions", None, None, "sale"),
+    ("Appartement à vendre", None, None, "sale"),
+    ("Appartement 90m² titre foncier", 750000, None, "sale"),
+    ("شقة للبيع في سلا الجديدة", None, None, "sale"),
+    ("Appart lil bi3 f Sala Jadida", None, None, "sale"),
+    ("Appartement location", None, "prix: 85 millions négociable", "sale"),
+    ("Apartment for sale", None, None, "sale"),
+    ("Appartement", 620000, None, "sale"),
+    ("شقة", None, "الثمن 70 مليون", "sale"),
+    # --- short-term / daily ---
+    ("Appartement meublé 350 dh la nuit", 350, None, "short_term"),
+    ("Location vacances appart", None, None, "short_term"),
+    ("Appartement à louer par jour", 400, None, "short_term"),
+    ("Appartement meublé à louer", 500, None, "short_term"),  # nightly-sized price, no "mois"
+    ("Appartement courte durée", None, None, "short_term"),
+    ("Appartement meublé pour weekend", None, None, "short_term"),
+    ("شقة مفروشة للكراء لليلة", 300, None, "short_term"),
+    ("Appart meublé lil kra bel youm", None, None, "short_term"),
+    # --- rooms / colocation ---
+    ("Chambre en colocation pour étudiante", 1200, None, "room_or_shared"),
+    ("Chambre meublée à louer", 1500, None, "room_or_shared"),
+    ("Chambre dans un appartement à louer", 1800, None, "room_or_shared"),
+    ("Coloc Sala Al Jadida", 1300, None, "room_or_shared"),
+    ("غرفة للكراء", 1000, None, "room_or_shared"),
+    ("bit lil kra l talib", 900, None, "room_or_shared"),
+    # --- houses / villas ---
+    ("Villa à louer Sala Al Jadida", 12000, None, "house_villa"),
+    ("Maison à louer", 5000, None, "house_villa"),
+    ("فيلا للكراء", 15000, None, "house_villa"),
+    ("Dar lil kra f Sala Jadida", 3000, None, "house_villa"),
+    ("دار للكراء", 2500, None, "house_villa"),
+    # --- unknown ---
+    ("Appartement", None, None, "unknown"),
+    ("Appartement Sala Al Jadida", 60000, None, "unknown"),
+]
+
+
+@pytest.mark.parametrize("title,price,description,expected", CASES)
+def test_classify_table(title, price, description, expected):
+    c = classify(L(title, price, description))
+    assert c.category == expected, (title, c.reasons)
+    assert c.reasons and all(isinstance(r, str) and r for r in c.reasons)
+
+
+def test_week_period_from_source_is_short_term():
+    assert classify(L("Appartement à louer", 2000, period="week")).category == "short_term"
+
+
+def test_day_period_from_source_is_short_term():
+    assert classify(L("Appartement", 600, period="day")).category == "short_term"
+
+
+def test_month_period_overrides_nightly_sized_price():
+    # a cheap studio explicitly priced per month is still a monthly rental
+    assert classify(L("Studio", 1400, period="month")).category == "rental_monthly"
+
+
+def test_property_type_villa_is_house():
+    assert classify(L("Bien à louer", 9000, property_type="Villas et Riads")).category == "house_villa"
+
+
+def test_property_type_vacation_is_short_term():
+    assert classify(L("Bel appart", None, property_type="Location de vacances")).category == "short_term"
+
+
+def test_sale_reason_mentions_price():
+    c = classify(L("Appartement à louer", 950000))
+    assert any("950" in r for r in c.reasons)
+
+
+def test_millions_reason_shows_converted_amount():
+    c = classify(L("Appartement à vendre 85 millions"))
+    assert any("850 000" in r for r in c.reasons)
+
+
+def test_daily_and_monthly_both_offered_stays_visible():
+    # "par jour ou par mois" — don't silently drop a possible monthly rental
+    c = classify(L("Appartement meublé à louer par jour ou par mois", 6000))
+    assert c.category == "rental_monthly"
+    assert any("short" in r.lower() or "jour" in r.lower() for r in c.reasons)
+
+
+# --- normalize ---
+
+def test_normalize_strips_accents_and_case():
+    assert normalize("  Appartement  À   LOUER Sala Éte ") == "appartement a louer sala ete"
+
+
+def test_normalize_keeps_arabic_and_unifies_alef():
+    assert normalize("شقة للإيجار") == "شقة للايجار"
+    assert normalize("أَهلاً") == "اهلا"
+
+
+# --- extract_price_hint ---
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("5000dh/mois", (5000, "month")),
+        ("Loyer 4 500 DH par mois", (4500, "month")),
+        ("prix 5.000 dhs / mois", (5000, "month")),
+        ("350 dh la nuit", (350, "day")),
+        ("400dh par jour", (400, "day")),
+        ("prix: 85 millions", (850000, "total")),
+        ("85,5 millions", (855000, "total")),
+        ("1,2 million de dirhams", (1200000, "total")),
+        ("الثمن 4000 درهم شهريا", (4000, "month")),
+        ("300 درهم لليلة", (300, "day")),
+        ("الثمن 70 مليون", (700000, "total")),
+        ("4500dh f chhar", (4500, "month")),
+        ("1500 dh la semaine", (1500, "week")),
+        ("Prix 4500 DH", (4500, None)),
+        ("3 chambres, 2ème étage, tel 0612345678", None),
+        ("", None),
+    ],
+)
+def test_extract_price_hint(text, expected):
+    assert extract_price_hint(text) == expected
+
+
+# --- final-review regressions -------------------------------------------------
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Ensoleillé toute la journée, 3 chambres",          # C1: everyday phrases are not short-term signals
+        "Visite possible le week-end",
+        "Endroit calme la nuit",
+        "Sécurité 24h/24, gardien la nuit",
+        "idéal pour les vacances scolaires",
+        "خدمة يومية",
+        "Gardien b nhar",
+        "Femme de ménage disponible 100 dh par jour",       # C2: a per-day amount about something else
+        "Parking 20dh/jour à côté",
+        "Pas pour la location courte durée",                # I2: negations
+        "pas pour airbnb",
+        "Interdit pour airbnb",
+        "ne convient pas pour colocation",
+        "non à la colocation",
+        "ممنوع الكراء لليلة",
+        "لا للكراء اليومي",
+    ],
+)
+def test_real_monthly_rental_not_hidden_by_description(description):
+    c = classify(L("Appartement à louer", 4000, description))
+    assert c.category == "rental_monthly", c.reasons
+
+
+@pytest.mark.parametrize(
+    "title,price,description,expected",
+    [
+        ("Appartement à vendre non meublé", None, None, "sale"),                # I2: "non" after keyword ≠ negation
+        ("Appartement à vendre non loin de la plage", None, None, "sale"),
+        ("Colocation non fumeur", 1500, None, "room_or_shared"),
+        ("Location vacances non meublée", None, None, "short_term"),
+        ("Appartement à louer", None, "Syndic 200dh. Loyer 4000dh", "rental_monthly"),   # I1
+        ("Appartement à louer", None, "Prix 3,500 DH", "rental_monthly"),
+        ("Appartement à louer", None, "à titre indicatif, 3 chambres", "rental_monthly"),  # I3
+        ("Appartement à louer, immeuble titré", None, None, "rental_monthly"),
+        ("Appartement à louer", None, "Proche du centre de vente", "rental_monthly"),
+        ("Vente appartement Sala Al Jadida", None, None, "sale"),
+        ("Chambre + salon à louer", 2500, None, "rental_monthly"),             # I4
+        ("Chambre salon cuisine à louer", 1800, None, "rental_monthly"),
+        ("Logement social 14 millions", None, None, "sale"),                    # I5
+        ("Appartement à louer", 140000, None, "sale"),
+        ("Studio à louer", 1400, None, "unknown"),                              # between nightly and monthly bands
+        ("Appartement meublé pour weekend", None, None, "short_term"),
+        ("Location courte durée", 4000, None, "short_term"),
+    ],
+)
+def test_review_regressions(title, price, description, expected):
+    c = classify(L(title, price, description))
+    assert c.category == expected, c.reasons
+
+
+def test_text_millions_ignored_when_source_price_differs():
+    c = classify(L("Appartement à louer", 4500, "Résidence de standing, projet de 2 millions"))
+    assert c.category == "rental_monthly", c.reasons
+
+
+def test_bogus_tiny_source_price_falls_back_to_text_millions():
+    assert classify(L("Appartement", 85, "prix 85 millions")).category == "sale"
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("Syndic 200dh. Loyer 4000dh", (4000, None)),
+        ("Prix 3,500 DH", (3500, None)),
+        ("contact: 0661 234 567 dh", None),
+        ("loyer 4500,00 dh", (4500, None)),
+    ],
+)
+def test_extract_price_hint_review_cases(text, expected):
+    assert extract_price_hint(text) == expected

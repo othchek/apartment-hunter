@@ -1,0 +1,524 @@
+/* Apartment Hunter — page logic. Vanilla JS, no build step. */
+(() => {
+  "use strict";
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+  const AREA = window.HUNTER?.area || "";
+
+  const KIND_LABELS = {
+    sale: "For sale",
+    short_term: "Short-term / daily",
+    room_or_shared: "Rooms & colocation",
+    house_villa: "Houses & villas",
+    duplicate: "Duplicates",
+    stale: "No longer listed",
+  };
+  const CATEGORY_LABELS = {
+    rental_monthly: "Monthly rental",
+    sale: "For sale",
+    short_term: "Short-term / daily",
+    room_or_shared: "Room / colocation",
+    house_villa: "House / villa",
+    unknown: "Not sure",
+  };
+  const HIDDEN_CATEGORIES = ["sale", "short_term", "room_or_shared", "house_villa"];
+  const DEFAULTS = { min_rooms: "2", sources: "avito,facebook", show: "visible" };
+  const FIELDS = ["min_price", "max_price", "min_rooms", "min_surface", "furnished", "neighbourhood", "sources", "posted_within_days", "show"];
+
+  const ICONS = {
+    bed: '<svg class="i" viewBox="0 0 24 24"><path d="M3 18v-7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v7M3 15h18M3 18v2M21 18v2M7 9V6.5A1.5 1.5 0 0 1 8.5 5h7A1.5 1.5 0 0 1 17 6.5V9"/></svg>',
+    area: '<svg class="i" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+    sofa: '<svg class="i" viewBox="0 0 24 24"><path d="M5 11V8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3M3 13a2 2 0 1 1 4 0v2h10v-2a2 2 0 1 1 4 0v4H3zM6 17v2M18 17v2"/></svg>',
+    empty: '<svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16"/></svg>',
+  };
+
+  // ------------------------------------------------------------------ state
+  const state = {};
+  function readUrl() {
+    const q = new URLSearchParams(location.search);
+    for (const f of FIELDS) state[f] = q.get(f) ?? DEFAULTS[f] ?? "";
+  }
+  function writeUrl() {
+    const q = new URLSearchParams();
+    for (const f of FIELDS) {
+      const v = state[f] ?? "";
+      if (v !== "" && v !== (DEFAULTS[f] ?? "")) q.set(f, v);
+    }
+    const s = q.toString();
+    history.replaceState(null, "", s ? `?${s}` : location.pathname);
+  }
+  function apiParams() {
+    const q = new URLSearchParams({ area: AREA });
+    for (const f of FIELDS) {
+      const v = state[f] ?? "";
+      if (v !== "") q.set(f, v);
+    }
+    if (!state.sources) q.set("sources", "avito,facebook");
+    return q;
+  }
+  const activeFilterCount = () =>
+    FIELDS.filter((f) => f !== "show" && (state[f] ?? "") !== (DEFAULTS[f] ?? "")).length;
+
+  // ------------------------------------------------------------------ formatting
+  const nf = new Intl.NumberFormat("fr-FR");
+  const fmtMAD = (n) => nf.format(n).replace(/ | /g, " ");
+  const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+  function ago(iso) {
+    if (!iso) return "";
+    const s = (Date.now() - new Date(iso).getTime()) / 1000;
+    const steps = [[60, "second"], [3600, "minute", 60], [86400, "hour", 3600], [604800, "day", 86400], [2629800, "week", 604800], [31557600, "month", 2629800], [Infinity, "year", 31557600]];
+    if (s < 60) return "just now";
+    for (const [lim, unit, div] of steps) if (s < lim) return rtf.format(-Math.floor(s / (div || 1)), unit);
+    return "";
+  }
+  function priceParts(l) {
+    if (l.price_mad == null) return ["Price on request", ""];
+    const cat = l.effective_category;
+    let per = "/ month";
+    if (l.price_period === "day") per = "/ night";
+    else if (l.price_period === "week") per = "/ week";
+    else if (l.price_period === "total" || cat === "sale" || cat === "short_term" || l.price_mad > 20000) per = "";
+    return [`${fmtMAD(l.price_mad)} MAD`, per];
+  }
+
+  // ------------------------------------------------------------------ filters UI
+  const form = $("#filters");
+  function syncForm() {
+    for (const name of ["min_price", "max_price", "min_surface", "posted_within_days"]) form.elements[name].value = state[name] || "";
+    for (const seg of $$(".segmented", form)) {
+      const v = state[seg.dataset.name] ?? "";
+      for (const b of $$("button", seg)) b.setAttribute("aria-checked", String(b.dataset.value === v));
+    }
+    const srcs = (state.sources || "").split(",");
+    for (const b of $$('[data-name="sources"] .pill')) b.setAttribute("aria-pressed", String(srcs.includes(b.dataset.value)));
+    const hoods = (state.neighbourhood || "").split(",").filter(Boolean);
+    for (const b of $$("#hoods .pill")) b.setAttribute("aria-pressed", String(hoods.includes(b.dataset.value)));
+    $("#hoods-clear").hidden = hoods.length === 0;
+    const n = activeFilterCount();
+    $("#filter-count").hidden = n === 0;
+    $("#filter-count").textContent = n;
+  }
+
+  let debounceT;
+  function changed({ debounce = false } = {}) {
+    writeUrl();
+    syncForm();
+    clearTimeout(debounceT);
+    if (debounce) debounceT = setTimeout(load, 280);
+    else load();
+  }
+
+  for (const name of ["min_price", "max_price", "min_surface"]) {
+    form.elements[name].addEventListener("input", (e) => { state[name] = e.target.value.trim(); changed({ debounce: true }); });
+  }
+  form.elements.posted_within_days.addEventListener("change", (e) => { state.posted_within_days = e.target.value; changed(); });
+  for (const seg of $$(".segmented", form)) {
+    seg.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      state[seg.dataset.name] = b.dataset.value;
+      changed();
+    });
+  }
+  $('[data-name="sources"]').addEventListener("click", (e) => {
+    const b = e.target.closest(".pill");
+    if (!b) return;
+    const set = new Set((state.sources || "").split(",").filter(Boolean));
+    set.has(b.dataset.value) ? set.delete(b.dataset.value) : set.add(b.dataset.value);
+    if (set.size === 0) { toast("Keep at least one source"); return; }
+    state.sources = ["avito", "facebook"].filter((s) => set.has(s)).join(",");
+    changed();
+  });
+  $("#hoods").addEventListener("click", (e) => {
+    const b = e.target.closest(".pill");
+    if (!b) return;
+    const set = new Set((state.neighbourhood || "").split(",").filter(Boolean));
+    set.has(b.dataset.value) ? set.delete(b.dataset.value) : set.add(b.dataset.value);
+    state.neighbourhood = [...set].join(",");
+    changed();
+  });
+  $("#hoods-clear").addEventListener("click", () => { state.neighbourhood = ""; changed(); });
+  function resetFilters() {
+    for (const f of FIELDS) if (f !== "show") state[f] = DEFAULTS[f] ?? "";
+    changed();
+  }
+  $("#reset").addEventListener("click", resetFilters);
+  $("#empty-reset").addEventListener("click", resetFilters);
+  $("#back-to-visible").addEventListener("click", () => { state.show = "visible"; changed(); });
+
+  async function loadHoods() {
+    const box = $("#hoods");
+    try {
+      const hoods = await (await fetch(`/api/neighbourhoods?area=${encodeURIComponent(AREA)}`)).json();
+      box.replaceChildren(...hoods.map((h) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "pill"; b.dataset.value = h; b.textContent = h;
+        return b;
+      }));
+      if (!hoods.length) box.innerHTML = '<span class="muted small">None yet — run a scrape.</span>';
+    } catch {
+      box.innerHTML = '<span class="muted small">Could not load.</span>';
+    }
+    syncForm();
+  }
+
+  // ------------------------------------------------------------------ listings
+  const grid = $("#grid");
+  const tpl = $("#card-tpl");
+  let reqSeq = 0;
+  let lastCounts = null;
+
+  function skeletons(n = 8) {
+    grid.replaceChildren(...Array.from({ length: n }, () => {
+      const el = document.createElement("article");
+      el.className = "card skeleton";
+      el.innerHTML = '<div class="media"><div class="ph"></div></div><div class="body"><div class="sk-line w80"></div><div class="sk-line w60"></div><div class="sk-line w40"></div></div>';
+      return el;
+    }));
+  }
+
+  async function load({ quiet = false } = {}) {
+    const seq = ++reqSeq;
+    grid.setAttribute("aria-busy", "true");
+    if (!quiet && !grid.children.length) skeletons();
+    let data;
+    try {
+      const r = await fetch(`/api/listings?${apiParams()}`);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      data = await r.json();
+    } catch (err) {
+      if (seq === reqSeq) toast(`Could not load listings (${err.message})`);
+      return;
+    }
+    if (seq !== reqSeq) return; // a newer request superseded this one
+    render(data);
+  }
+
+  function render({ listings, hidden_counts }) {
+    lastCounts = hidden_counts;
+    renderHidden(hidden_counts);
+    const hiddenView = state.show !== "visible";
+    $("#view-back").hidden = !hiddenView;
+    const h2 = $("#result-title");
+    h2.textContent = hiddenView ? KIND_LABELS[state.show] || state.show : "Monthly rentals";
+    const c = document.createElement("span");
+    c.className = "count";
+    c.textContent = listings.length;
+    h2.append(c);
+    const fresh = listings.filter((l) => l.is_new).length;
+    $("#result-sub").textContent = hiddenView
+      ? "Hidden from your main view. Spot a real monthly rental? Use ⋯ on the card to move it back."
+      : [fresh ? `${fresh} new in the last 24 h` : "Nothing new in the last 24 h", "newest first"].join(" · ");
+
+    $("#empty").hidden = listings.length > 0;
+    grid.replaceChildren(...listings.map((l, i) => card(l, i)));
+    grid.setAttribute("aria-busy", "false");
+  }
+
+  function renderHidden(counts) {
+    const ul = $("#hidden-counts");
+    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    $("#hidden-total").textContent = total ? `${total} total` : "";
+    ul.replaceChildren(...Object.keys(KIND_LABELS).map((k) => {
+      const li = document.createElement("li");
+      li.dataset.kind = k;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.innerHTML = '<span class="swatch"></span><span class="lbl"></span><span class="n"></span>';
+      $(".lbl", b).textContent = KIND_LABELS[k];
+      $(".n", b).textContent = counts[k] ?? 0;
+      b.disabled = !counts[k] && state.show !== k;
+      b.setAttribute("aria-current", String(state.show === k));
+      b.addEventListener("click", () => {
+        state.show = state.show === k ? "visible" : k;
+        changed();
+        closeDrawer();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+      li.append(b);
+      return li;
+    }));
+  }
+
+  function badge(text, cls, tip) {
+    const s = document.createElement("span");
+    s.className = `badge ${cls}`;
+    s.textContent = text;
+    if (tip) { s.dataset.tip = JSON.stringify(tip); s.tabIndex = 0; }
+    return s;
+  }
+
+  function card(l, i) {
+    const el = tpl.content.firstElementChild.cloneNode(true);
+    el.style.setProperty("--i", Math.min(i, 16));
+    el.dataset.id = l.id;
+
+    const media = $(".media", el);
+    const img = $("img", media);
+    if (l.url) { media.href = l.url; $(".title", el).href = l.url; } // server only sends http(s) URLs
+    $(".title", el).textContent = l.title;
+    $(".title", el).title = l.title;
+
+    // photos + carousel
+    const photos = (l.photos || []).filter(Boolean);
+    let idx = 0;
+    const show = (n) => {
+      idx = (n + photos.length) % photos.length;
+      media.classList.remove("loaded");
+      img.src = photos[idx];
+      $(".counter", el).textContent = `${idx + 1} / ${photos.length}`;
+    };
+    img.addEventListener("load", () => media.classList.add("loaded"));
+    img.addEventListener("error", () => { media.classList.add("nophoto"); media.classList.remove("loaded"); });
+    if (photos.length) show(0); else media.classList.add("nophoto");
+    if (photos.length > 1) {
+      $(".nav", el).hidden = false;
+      $(".prev", el).addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); show(idx - 1); });
+      $(".next", el).addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); show(idx + 1); });
+    }
+
+    // price + source
+    const [amount, per] = priceParts(l);
+    const price = $(".price", el);
+    const b = document.createElement("b"); b.textContent = amount;
+    const s = document.createElement("span"); s.textContent = per;
+    price.append(b, s);
+    const src = $(".src", el);
+    src.classList.add(l.source);
+    src.textContent = l.source === "facebook" ? "Marketplace" : "Avito";
+
+    // badges
+    const badges = $(".badges", el);
+    if (l.is_new) badges.append(badge("New", "new"));
+    if (l.hidden_kind) badges.append(badge(KIND_LABELS[l.hidden_kind] || l.hidden_kind, "cat", { title: `Why: ${CATEGORY_LABELS[l.effective_category]}`, reasons: l.reasons }));
+    else if (l.effective_category === "unknown") badges.append(badge("Check", "check cat", { title: "Couldn't tell if this is a monthly rental", reasons: l.reasons }));
+    if (l.override_category) badges.append(badge("Corrected", "override", { title: `You marked this as: ${CATEGORY_LABELS[l.override_category]}`, reasons: [] }));
+
+    // facts
+    const facts = $(".facts", el);
+    const fact = (icon, text, cls = "", tip = "") => {
+      const li = document.createElement("li");
+      li.className = cls;
+      li.innerHTML = icon;
+      li.append(text);
+      if (tip) li.title = tip;
+      facts.append(li);
+    };
+    if (l.effective_rooms != null) {
+      const tip = l.bedrooms != null ? "Bedrooms" : `${l.rooms_pieces} pièces (bedrooms ≈ pièces − 1)`;
+      fact(ICONS.bed, l.effective_rooms === 0 ? "Studio" : `${l.effective_rooms} bed`, "", tip);
+    } else fact(ICONS.bed, "rooms ?", "unknown", "Room count not stated");
+    if (l.surface_m2) fact(ICONS.area, `${l.surface_m2} m²`);
+    if (l.furnished === true) fact(ICONS.sofa, "Furnished");
+    else if (l.furnished === false) fact(ICONS.empty, "Unfurnished");
+
+    // reasons visible inline on hidden views
+    if (l.hidden_kind && l.reasons?.length) {
+      const ul = document.createElement("ul");
+      ul.className = "reasons";
+      for (const r of l.reasons) { const li = document.createElement("li"); li.textContent = r; ul.append(li); }
+      facts.after(ul);
+    }
+
+    $(".place span", el).textContent = l.neighbourhood || l.city || "—";
+    const when = l.posted_at || l.first_seen;
+    const age = $(".age", el);
+    age.textContent = ago(when);
+    if (when) age.title = `${l.posted_at ? "Posted" : "First seen"} ${new Date(when).toLocaleString()}`;
+
+    $(".menu-btn", el).addEventListener("click", (e) => { e.stopPropagation(); openMenu(el, l); });
+    return el;
+  }
+
+  // ------------------------------------------------------------------ override menu
+  let openMenuEl = null;
+  function closeMenu() { openMenuEl?.remove(); openMenuEl = null; }
+  document.addEventListener("click", (e) => { if (openMenuEl && !openMenuEl.contains(e.target)) closeMenu(); });
+
+  function openMenu(cardEl, l) {
+    const wrap = $(".menu-wrap", cardEl);
+    if (openMenuEl && wrap.contains(openMenuEl)) { closeMenu(); return; }
+    closeMenu();
+    const m = document.createElement("div");
+    m.className = "menu";
+    m.setAttribute("role", "menu");
+    const h = document.createElement("h4");
+    h.textContent = "Wrong category? Mark as";
+    m.append(h);
+    for (const [cat, label] of Object.entries(CATEGORY_LABELS)) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.setAttribute("role", "menuitem");
+      b.innerHTML = `<span class="swatch ${cat}"></span>`;
+      b.append(label);
+      b.setAttribute("aria-current", String(l.effective_category === cat));
+      b.addEventListener("click", () => { closeMenu(); setOverride(cardEl, l, cat); });
+      m.append(b);
+    }
+    if (l.override_category) {
+      m.append(document.createElement("hr"));
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = "↺ Back to automatic";
+      b.addEventListener("click", () => { closeMenu(); setOverride(cardEl, l, null); });
+      m.append(b);
+    }
+    wrap.append(m);
+    openMenuEl = m;
+    m.querySelector("button")?.focus();
+  }
+
+  async function postOverride(id, category) {
+    const r = await fetch(`/api/listings/${id}/override`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ category }),
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json();
+  }
+
+  async function setOverride(cardEl, l, category) {
+    const previous = l.override_category;
+    let updated;
+    try { updated = await postOverride(l.id, category); } catch (e) { toast(`Could not save (${e.message})`); return; }
+    const belongsHere = state.show === "visible" ? updated.hidden_kind == null : updated.hidden_kind === state.show;
+    if (!belongsHere) {
+      cardEl.classList.add("leaving");
+      setTimeout(() => load({ quiet: true }), 280);
+    } else load({ quiet: true });
+    const where = category == null ? "automatic category" : CATEGORY_LABELS[category];
+    toast(`Marked as ${where}`, {
+      action: "Undo",
+      onAction: async () => { await postOverride(l.id, previous); load({ quiet: true }); },
+    });
+  }
+
+  // ------------------------------------------------------------------ tooltips
+  let tipEl = null;
+  function showTip(target) {
+    hideTip();
+    const data = JSON.parse(target.dataset.tip);
+    tipEl = document.createElement("div");
+    tipEl.className = "tip";
+    const t = document.createElement("strong");
+    t.textContent = data.title;
+    tipEl.append(t);
+    if (data.reasons?.length) {
+      const ul = document.createElement("ul");
+      for (const r of data.reasons) { const li = document.createElement("li"); li.textContent = r; ul.append(li); }
+      tipEl.append(ul);
+    }
+    document.body.append(tipEl);
+    const r = target.getBoundingClientRect();
+    const w = tipEl.offsetWidth;
+    tipEl.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, r.left))}px`;
+    tipEl.style.top = `${r.bottom + 8}px`;
+  }
+  function hideTip() { tipEl?.remove(); tipEl = null; }
+  document.addEventListener("mouseover", (e) => { const t = e.target.closest("[data-tip]"); if (t) showTip(t); });
+  document.addEventListener("mouseout", (e) => { if (e.target.closest("[data-tip]")) hideTip(); });
+  document.addEventListener("focusin", (e) => { const t = e.target.closest?.("[data-tip]"); if (t) showTip(t); });
+  document.addEventListener("focusout", hideTip);
+  window.addEventListener("scroll", hideTip, { passive: true });
+
+  // ------------------------------------------------------------------ toasts
+  function toast(msg, { action, onAction, ms = 4200 } = {}) {
+    const el = document.createElement("div");
+    el.className = "toast";
+    const span = document.createElement("span");
+    span.textContent = msg;
+    el.append(span);
+    const close = () => { el.classList.add("out"); setTimeout(() => el.remove(), 260); };
+    if (action) {
+      const b = document.createElement("button");
+      b.textContent = action;
+      b.addEventListener("click", () => { close(); onAction?.(); });
+      el.append(b);
+    }
+    $("#toasts").append(el);
+    setTimeout(close, ms);
+  }
+
+  // ------------------------------------------------------------------ status + refresh
+  let lastFinished = null;
+  async function loadStatus() {
+    try {
+      const s = await (await fetch("/api/status")).json();
+      $("#banner").hidden = !s.facebook_login_required;
+      const box = $("#run-status");
+      box.replaceChildren(...(s.runs.length ? s.runs : [null]).map((r) => {
+        const row = document.createElement("div");
+        row.className = "row";
+        if (!r) { row.textContent = "Never scraped yet"; return row; }
+        const led = document.createElement("span");
+        led.className = `led ${r.status === "ok" ? "" : "bad"}`;
+        const name = r.source === "facebook" ? "Marketplace" : "Avito";
+        const msg = r.status === "ok" ? `${r.count} seen` : r.status === "login_required" ? "login needed" : "error";
+        row.append(led, `${name} · ${ago(r.finished_at)} · ${msg}`);
+        row.title = r.error || `${name}: ${r.status} at ${new Date(r.finished_at).toLocaleString()}`;
+        return row;
+      }));
+      return s.runs.map((r) => r.finished_at).sort().at(-1) || null;
+    } catch { return null; }
+  }
+
+  const refreshBtn = $("#refresh");
+  refreshBtn.addEventListener("click", async () => {
+    if (refreshBtn.disabled) return;
+    refreshBtn.disabled = true;
+    refreshBtn.classList.add("busy");
+    $("span", refreshBtn).textContent = "Scraping…";
+    const before = await loadStatus();
+    try {
+      const r = await fetch("/api/scrape", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sources: (state.sources || "avito,facebook").split(",") }) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      toast("Scrape started — new listings will appear here");
+    } catch (e) {
+      toast(`Could not start scrape (${e.message})`);
+      return doneRefreshing();
+    }
+    const started = Date.now();
+    const poll = async () => {
+      const latest = await loadStatus();
+      if (latest && latest !== before) {
+        await Promise.all([load({ quiet: true }), loadHoods()]);
+        toast("Listings updated");
+        return doneRefreshing();
+      }
+      if (Date.now() - started > 10 * 60 * 1000) { toast("Still scraping in the background…"); return doneRefreshing(); }
+      setTimeout(poll, 4000);
+    };
+    setTimeout(poll, 3000);
+  });
+  function doneRefreshing() {
+    refreshBtn.disabled = false;
+    refreshBtn.classList.remove("busy");
+    $("span", refreshBtn).textContent = "Refresh now";
+  }
+
+  // ------------------------------------------------------------------ theme + drawer
+  $("#theme-toggle").addEventListener("click", () => {
+    const root = document.documentElement;
+    const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    root.dataset.theme = dark ? "light" : "dark";
+    try { localStorage.setItem("hunter.theme", root.dataset.theme); } catch {}
+  });
+
+  const sidebar = $("#sidebar");
+  const scrim = $("#scrim");
+  function openDrawer() { sidebar.classList.add("open"); scrim.hidden = false; }
+  function closeDrawer() { sidebar.classList.remove("open"); scrim.hidden = true; }
+  $("#open-drawer").addEventListener("click", openDrawer);
+  $("#close-drawer").addEventListener("click", closeDrawer);
+  scrim.addEventListener("click", closeDrawer);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeMenu(); closeDrawer(); hideTip(); } });
+
+  // ------------------------------------------------------------------ boot
+  readUrl();
+  syncForm();
+  load();
+  loadHoods();
+  loadStatus();
+  setInterval(() => { if (!document.hidden) loadStatus(); }, 60_000);
+  window.addEventListener("popstate", () => { readUrl(); syncForm(); load(); });
+})();

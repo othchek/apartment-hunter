@@ -1,0 +1,155 @@
+from datetime import datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+from hunter import storage
+from hunter.models import Classification, RawListing
+from hunter.web.app import create_app
+
+NOW = datetime.now()
+
+
+def raw(sid, title, price, *, source="avito", bedrooms=None, surface=None, furnished=None, hood="Sala Al Jadida",
+        photos=("https://img.test/abc-photo-001.jpg",)):
+    return RawListing(source=source, source_id=sid, area="sala-al-jadida", url=f"https://ex.test/{sid}", title=title,
+                      price_mad=price, bedrooms=bedrooms, surface_m2=surface, furnished=furnished,
+                      neighbourhood=hood, photos=list(photos))
+
+
+@pytest.fixture
+def db(tmp_path):
+    path = tmp_path / "h.db"
+    conn = storage.connect(path)
+    rows = [
+        (raw("r1", "Appartement 2 chambres à louer", 4500, bedrooms=2, surface=80, furnished=False), "rental_monthly"),
+        (raw("r2", "Appart meublé 3 chambres", 7000, bedrooms=3, furnished=True, hood="Hay Karima", source="facebook"), "rental_monthly"),
+        (raw("r3", "Studio à louer", 2500, bedrooms=1), "rental_monthly"),
+        (raw("r4", "Appartement à louer", 5000), "rental_monthly"),  # rooms unknown → visible
+        (raw("s1", "Appartement à vendre", 950000, bedrooms=2), "sale"),
+        (raw("d1", "Appartement la nuit", 350, bedrooms=2), "short_term"),
+    ]
+    ids = {}
+    old = NOW - timedelta(days=3)
+    for l, cat in rows:
+        (i,) = storage.upsert_listings(conn, [l], old if l.source_id != "r1" else NOW)
+        storage.set_classification(conn, i, Classification(cat, [f"because {cat}"]))
+        ids[l.source_id] = i
+    conn.close()
+    return path, ids
+
+
+@pytest.fixture
+def client(db):
+    path, _ = db
+    return TestClient(create_app(path))
+
+
+def titles(resp):
+    return [l["title"] for l in resp.json()["listings"]]
+
+
+def test_default_view_shows_visible_rentals_with_two_plus_rooms(client):
+    r = client.get("/api/listings")
+    assert r.status_code == 200
+    assert set(titles(r)) == {"Appartement 2 chambres à louer", "Appart meublé 3 chambres", "Appartement à louer"}
+    assert r.json()["hidden_counts"]["sale"] == 1
+    assert r.json()["hidden_counts"]["short_term"] == 1
+
+
+def test_listing_payload_shape(client, db):
+    _, ids = db
+    l = next(x for x in client.get("/api/listings").json()["listings"] if x["id"] == ids["r1"])
+    for k in ("id", "title", "url", "price_mad", "effective_rooms", "surface_m2", "neighbourhood", "source",
+              "photos", "first_seen", "posted_at", "is_new", "effective_category", "reasons", "hidden_kind"):
+        assert k in l
+    assert l["effective_rooms"] == 2 and l["is_new"] is True and l["hidden_kind"] is None
+    other = next(x for x in client.get("/api/listings").json()["listings"] if x["id"] == ids["r4"])
+    assert other["is_new"] is False and other["effective_rooms"] is None
+
+
+def test_filters(client):
+    assert titles(client.get("/api/listings", params={"min_rooms": 0})).count("Studio à louer") == 1
+    assert set(titles(client.get("/api/listings", params={"sources": "facebook"}))) == {"Appart meublé 3 chambres"}
+    assert set(titles(client.get("/api/listings", params={"max_price": 4600}))) == {"Appartement 2 chambres à louer"}
+    assert set(titles(client.get("/api/listings", params={"furnished": "true"}))) == {
+        "Appart meublé 3 chambres", "Appartement à louer"}  # unknown furnished never excluded
+    assert set(titles(client.get("/api/listings", params={"neighbourhood": "Hay Karima"}))) == {"Appart meublé 3 chambres"}
+
+
+def test_multiple_neighbourhoods(client):
+    r = client.get("/api/listings", params={"neighbourhood": "Hay Karima,Sala Al Jadida"})
+    assert len(r.json()["listings"]) == 3
+    assert r.json()["hidden_counts"]["sale"] == 1
+
+
+def test_show_hidden_kind(client):
+    r = client.get("/api/listings", params={"show": "sale"})
+    ls = r.json()["listings"]
+    assert [l["title"] for l in ls] == ["Appartement à vendre"]
+    assert ls[0]["hidden_kind"] == "sale" and ls[0]["reasons"] == ["because sale"]
+
+
+def test_bad_show_is_422(client):
+    assert client.get("/api/listings", params={"show": "nope"}).status_code == 422
+
+
+def test_neighbourhoods(client):
+    assert client.get("/api/neighbourhoods", params={"area": "sala-al-jadida"}).json() == ["Hay Karima", "Sala Al Jadida"]
+
+
+def test_override_round_trip(client, db):
+    _, ids = db
+    r = client.post(f"/api/listings/{ids['s1']}/override", json={"category": "rental_monthly"})
+    assert r.status_code == 200
+    assert "Appartement à vendre" in titles(client.get("/api/listings"))
+    client.post(f"/api/listings/{ids['s1']}/override", json={"category": None})
+    assert "Appartement à vendre" not in titles(client.get("/api/listings"))
+
+
+def test_override_bad_category_422_and_missing_404(client, db):
+    _, ids = db
+    assert client.post(f"/api/listings/{ids['s1']}/override", json={"category": "castle"}).status_code == 422
+    assert client.post("/api/listings/99999/override", json={"category": "sale"}).status_code == 404
+
+
+def test_scrape_calls_trigger(db):
+    path, _ = db
+    calls = []
+    c = TestClient(create_app(path, scrape_trigger=calls.append))
+    r = c.post("/api/scrape", json={"sources": ["avito"]})
+    assert r.status_code == 202
+    assert calls == [["avito"]]
+    assert c.post("/api/scrape", json={}).status_code == 202
+    assert calls[-1] == ["avito", "facebook"]
+    assert c.post("/api/scrape", json={"sources": ["mubawab"]}).status_code == 422
+
+
+def test_scrape_without_trigger_is_noop(client):
+    assert client.post("/api/scrape", json={"sources": ["avito"]}).status_code == 202
+
+
+def test_status_flags_facebook_login_required(db):
+    path, _ = db
+    conn = storage.connect(path)
+    storage.record_run(conn, "avito", "sala-al-jadida", "ok", {"r1"}, NOW)
+    storage.record_run(conn, "facebook", "sala-al-jadida", "login_required", set(), NOW, error="checkpoint")
+    conn.close()
+    s = TestClient(create_app(path)).get("/api/status").json()
+    assert s["facebook_login_required"] is True
+    assert {r["source"] for r in s["runs"]} == {"avito", "facebook"}
+
+
+def test_status_ok_when_no_runs(client):
+    assert client.get("/api/status").json() == {"runs": [], "facebook_login_required": False}
+
+
+def test_non_http_listing_url_is_dropped(tmp_path):
+    conn = storage.connect(tmp_path / "x.db")
+    l = raw("js", "Appartement à louer", 4500, bedrooms=2)
+    l.url = "javascript:alert(1)"
+    (i,) = storage.upsert_listings(conn, [l], NOW)
+    storage.set_classification(conn, i, Classification("rental_monthly", ["x"]))
+    conn.close()
+    ls = TestClient(create_app(tmp_path / "x.db")).get("/api/listings").json()["listings"]
+    assert ls[0]["url"] is None
