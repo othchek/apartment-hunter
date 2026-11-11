@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from .. import storage
 from ..classify import extract_price_hint, rooms_hint
 from ..config import AREAS
-from ..models import CATEGORIES, HIDDEN_KINDS, SOURCES, ListingFilter, ListingRow
+from ..models import CATEGORIES, HIDDEN_KINDS, SOURCES, USER_STATUSES, ListingFilter, ListingRow
 
 NEW_WITHIN = timedelta(hours=24)
 WEB_DIR = Path(__file__).parent
@@ -25,6 +25,20 @@ WEB_DIR = Path(__file__).parent
 
 class OverrideBody(BaseModel):
     category: str | None = None
+
+
+class StatusBody(BaseModel):
+    status: str | None = None
+
+
+NOTE_MAX = 1000
+
+
+class NoteBody(BaseModel):
+    note: str | None = None
+
+
+MY_LIST = {"favourite": ("favourite",), "contacted": ("contacted",), "mine": ("favourite", "contacted")}
 
 
 class ScrapeBody(BaseModel):
@@ -71,6 +85,11 @@ def listing_json(r: ListingRow, now: datetime) -> dict[str, Any]:
         "effective_category": r.effective_category,
         "reasons": r.reasons,
         "hidden_kind": r.hidden_kind,
+        "user_status": r.user_status,
+        "note": r.note,
+        "prev_price": r.prev_price,
+        "price_drop": r.price_drop,
+        "price_changed_at": _iso(r.price_changed_at),
     }
 
 
@@ -121,9 +140,12 @@ def create_app(db_path: Path, scrape_trigger: Callable[[list[str]], None] | None
         sources: str | None = None,
         posted_within_days: int | None = None,
         show: str = "visible",
+        user_status: str | None = None,
     ):
         if show != "visible" and show not in HIDDEN_KINDS:
             raise HTTPException(422, f"show must be 'visible' or one of {HIDDEN_KINDS}")
+        if user_status and user_status not in MY_LIST:
+            raise HTTPException(422, f"user_status must be one of {tuple(MY_LIST)}")
         srcs = tuple(s for s in (sources or ",".join(SOURCES)).split(",") if s)
         if any(s not in SOURCES for s in srcs):
             raise HTTPException(422, f"sources must be among {SOURCES}")
@@ -132,6 +154,17 @@ def create_app(db_path: Path, scrape_trigger: Callable[[list[str]], None] | None
         rows: dict[int, ListingRow] = {}
         counts = {k: 0 for k in HIDDEN_KINDS}
         with db() as conn:
+            everything = storage.all_rows(conn)
+            my_counts = {k: sum(r.user_status == k for r in everything) for k in ("favourite", "contacted")}
+            if user_status:
+                # "My list" shows everything the user marked, whatever the sidebar filters or the
+                # classifier say (a favourite must never vanish because it became stale or a studio)
+                wanted = MY_LIST[user_status]
+                mine = [r for r in everything if r.user_status in wanted and (not area or r.area == area)]
+                mine.sort(key=lambda r: (r.posted_at or r.first_seen, r.id), reverse=True)
+                hidden = storage.query(conn, ListingFilter(area=area or None, min_rooms=None), now)[1]
+                return {"listings": [listing_json(r, now) for r in mine], "hidden_counts": hidden,
+                        "my_counts": my_counts}
             for hood in hoods:  # neighbourhoods are disjoint, so per-hood counts add up
                 f = ListingFilter(
                     area=area or None, neighbourhood=hood, min_price=min_price, max_price=max_price,
@@ -151,7 +184,7 @@ def create_app(db_path: Path, scrape_trigger: Callable[[list[str]], None] | None
         if _bool(furnished) is not None:
             # same order as storage.query: confirmed matches first, then "furnishing not stated"
             ordered.sort(key=lambda r: r.furnished is None)
-        return {"listings": [listing_json(r, now) for r in ordered], "hidden_counts": counts}
+        return {"listings": [listing_json(r, now) for r in ordered], "hidden_counts": counts, "my_counts": my_counts}
 
     @app.get("/api/neighbourhoods")
     def neighbourhoods(area: str | None = None):
@@ -167,6 +200,36 @@ def create_app(db_path: Path, scrape_trigger: Callable[[list[str]], None] | None
                 raise HTTPException(404, "listing not found")
             storage.set_override(conn, listing_id, body.category)  # type: ignore[arg-type]
             return listing_json(storage.get_row(conn, listing_id), datetime.now())
+
+    def _row_or_404(conn, listing_id: int) -> ListingRow:
+        row = storage.get_row(conn, listing_id)
+        if row is None:
+            raise HTTPException(404, "listing not found")
+        return row
+
+    @app.post("/api/listings/{listing_id}/status")
+    def set_status(listing_id: int, body: StatusBody):
+        if body.status is not None and body.status not in USER_STATUSES:
+            raise HTTPException(422, f"status must be one of {USER_STATUSES} or null")
+        with db() as conn:
+            _row_or_404(conn, listing_id)
+            storage.set_user_status(conn, listing_id, body.status)
+            return listing_json(storage.get_row(conn, listing_id), datetime.now())
+
+    @app.post("/api/listings/{listing_id}/note")
+    def set_note(listing_id: int, body: NoteBody):
+        if body.note is not None and len(body.note.strip()) > NOTE_MAX:
+            raise HTTPException(422, f"note is limited to {NOTE_MAX} characters")
+        with db() as conn:
+            _row_or_404(conn, listing_id)
+            storage.set_note(conn, listing_id, body.note)
+            return listing_json(storage.get_row(conn, listing_id), datetime.now())
+
+    @app.get("/api/listings/{listing_id}/history")
+    def history(listing_id: int):
+        with db() as conn:
+            _row_or_404(conn, listing_id)
+            return [{"price": p, "seen_at": t.isoformat()} for p, t in storage.price_history(conn, listing_id)]
 
     @app.post("/api/scrape", status_code=202)
     def scrape(body: ScrapeBody, background: BackgroundTasks):

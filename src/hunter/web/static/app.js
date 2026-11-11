@@ -7,6 +7,7 @@
   const AREA = window.HUNTER?.area || "";
 
   const KIND_LABELS = {
+    not_interested: "Not interested",
     sale: "For sale",
     short_term: "Short-term / daily",
     room_or_shared: "Rooms & colocation",
@@ -30,7 +31,9 @@
   };
   const HIDDEN_CATEGORIES = ["sale", "short_term", "room_or_shared", "house_villa", "wanted", "not_apartment", "out_of_area"];
   const DEFAULTS = { min_rooms: "2", sources: "avito,facebook", show: "visible" };
-  const FIELDS = ["min_price", "max_price", "min_rooms", "min_surface", "furnished", "neighbourhood", "sources", "posted_within_days", "show"];
+  const FIELDS = ["min_price", "max_price", "min_rooms", "min_surface", "furnished", "neighbourhood", "sources", "posted_within_days", "show", "user_status"];
+  const MY_LABELS = { favourite: "Favourites", contacted: "Contacted" };
+  const STATUS_LABELS = { favourite: "Favourite", contacted: "Contacted", not_interested: "Not interested" };
 
   const ICONS = {
     bed: '<svg class="i" viewBox="0 0 24 24"><path d="M3 18v-7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v7M3 15h18M3 18v2M21 18v2M7 9V6.5A1.5 1.5 0 0 1 8.5 5h7A1.5 1.5 0 0 1 17 6.5V9"/></svg>',
@@ -44,6 +47,7 @@
   function readUrl() {
     const q = new URLSearchParams(location.search);
     for (const f of FIELDS) state[f] = q.get(f) ?? DEFAULTS[f] ?? "";
+    state.drops = q.get("drops") === "1";  // client-side quick filter, never sent to the API
   }
   function writeUrl() {
     const q = new URLSearchParams();
@@ -51,6 +55,7 @@
       const v = state[f] ?? "";
       if (v !== "" && v !== (DEFAULTS[f] ?? "")) q.set(f, v);
     }
+    if (state.drops) q.set("drops", "1");
     const s = q.toString();
     history.replaceState(null, "", s ? `?${s}` : location.pathname);
   }
@@ -64,7 +69,7 @@
     return q;
   }
   const activeFilterCount = () =>
-    FIELDS.filter((f) => f !== "show" && (state[f] ?? "") !== (DEFAULTS[f] ?? "")).length;
+    FIELDS.filter((f) => f !== "show" && f !== "user_status" && (state[f] ?? "") !== (DEFAULTS[f] ?? "")).length;
 
   // ------------------------------------------------------------------ formatting
   const nf = new Intl.NumberFormat("fr-FR");
@@ -154,7 +159,23 @@
   }
   $("#reset").addEventListener("click", resetFilters);
   $("#empty-reset").addEventListener("click", resetFilters);
-  $("#back-to-visible").addEventListener("click", () => { state.show = "visible"; changed(); });
+  $("#back-to-visible").addEventListener("click", () => { state.show = "visible"; state.user_status = ""; changed(); });
+
+  // My list chips: switch user_status; clicking the active one clears it
+  $("#my-list").addEventListener("click", (e) => {
+    const b = e.target.closest(".my-pill");
+    if (!b) return;
+    state.user_status = state.user_status === b.dataset.status ? "" : b.dataset.status;
+    if (state.user_status) state.show = "visible";
+    changed();
+    closeDrawer();
+  });
+  // Price drops quick chip: filters the current result client-side
+  $("#drops-chip").addEventListener("click", () => {
+    state.drops = !state.drops;
+    writeUrl();
+    if (lastData) render(lastData);
+  });
 
   async function loadHoods() {
     const box = $("#hoods");
@@ -204,13 +225,26 @@
     render(data);
   }
 
-  function render({ listings, hidden_counts }) {
+  let lastData = null;
+  function render(data) {
+    lastData = data;
+    const { hidden_counts, my_counts } = data;
     lastCounts = hidden_counts;
     renderHidden(hidden_counts);
-    const hiddenView = state.show !== "visible";
-    $("#view-back").hidden = !hiddenView;
+    renderMyList(my_counts || {});
+    const drops = data.listings.filter((l) => l.price_drop);
+    const chip = $("#drops-chip");
+    chip.setAttribute("aria-pressed", String(state.drops));
+    $(".n", chip).textContent = drops.length || "";
+    chip.disabled = !drops.length && !state.drops;
+    const listings = state.drops ? drops : data.listings;
+    const myView = !!state.user_status;
+    const hiddenView = state.show !== "visible" && !myView;
+    document.body.classList.toggle("my-view", myView);
+    $("#view-back").hidden = !hiddenView && !myView;
     const h2 = $("#result-title");
-    h2.textContent = hiddenView ? KIND_LABELS[state.show] || state.show : "Monthly rentals";
+    h2.textContent = myView ? MY_LABELS[state.user_status] || "My list"
+      : hiddenView ? KIND_LABELS[state.show] || state.show : "Monthly rentals";
     const c = document.createElement("span");
     c.className = "count";
     // With a Furnished/Empty filter the headline counts only CONFIRMED matches;
@@ -224,9 +258,14 @@
     const parts = [];
     if (furnLabel && !hiddenView) parts.push(`${confirmed} confirmed ${furnLabel}`, `${notStated} not stated`);
     parts.push(fresh ? `${fresh} new in the last 24 h` : "Nothing new in the last 24 h", "newest first");
-    $("#result-sub").textContent = hiddenView
-      ? "Hidden from your main view. Spot a real monthly rental? Use ⋯ on the card to move it back."
-      : parts.join(" · ");
+    if (state.drops) parts.unshift("price drops only");
+    $("#result-sub").textContent = myView
+      ? "Everything you marked — sidebar filters don't apply here."
+      : hiddenView
+        ? state.show === "not_interested"
+          ? "Listings you dismissed. Click ✕ on a card to bring it back."
+          : "Hidden from your main view. Spot a real monthly rental? Use ⋯ on the card to move it back."
+        : parts.join(" · ");
 
     $("#empty").hidden = listings.length > 0;
     const cards = listings.map((l, i) => card(l, i));
@@ -245,6 +284,13 @@
     }
     grid.replaceChildren(...cards);
     grid.setAttribute("aria-busy", "false");
+  }
+
+  function renderMyList(counts) {
+    for (const b of $$(".my-pill")) {
+      $(".n", b).textContent = counts[b.dataset.status] ?? 0;
+      b.setAttribute("aria-pressed", String(state.user_status === b.dataset.status));
+    }
   }
 
   function renderHidden(counts) {
@@ -326,6 +372,11 @@
     if (l.hidden_kind) badges.append(badge(KIND_LABELS[l.hidden_kind] || l.hidden_kind, "cat", { title: `Why: ${CATEGORY_LABELS[l.effective_category]}`, reasons: l.reasons }));
     else if (l.effective_category === "unknown") badges.append(badge("Check", "check cat", { title: "Couldn't tell if this is a monthly rental", reasons: l.reasons }));
     if (l.override_category) badges.append(badge("Corrected", "override", { title: `You marked this as: ${CATEGORY_LABELS[l.override_category]}`, reasons: [] }));
+    if (l.price_drop) {
+      const when = l.price_changed_at ? new Date(l.price_changed_at).toLocaleDateString() : "";
+      badges.append(badge(`↓ ${fmtMAD(l.price_drop)} MAD`, "drop",
+        { title: `Was ${fmtMAD(l.prev_price)} MAD${when ? ` on ${when}` : ""}`, reasons: [] }));
+    }
 
     // facts
     const facts = $(".facts", el);
@@ -362,6 +413,11 @@
     if (when) age.title = `${l.posted_at ? "Posted" : "First seen"} ${new Date(when).toLocaleString()}`;
 
     $(".menu-btn", el).addEventListener("click", (e) => { e.stopPropagation(); openMenu(el, l); });
+    paintStatus(el, l);
+    for (const b of $$(".act", el)) b.addEventListener("click", () => setStatus(el, l, b.dataset.status));
+    paintNote(el, l);
+    $(".add-note", el).addEventListener("click", () => openNote(el, l));
+    $(".note-line", el).addEventListener("click", () => openNote(el, l));
     return el;
   }
 
@@ -425,6 +481,111 @@
       action: "Undo",
       onAction: async () => { await postOverride(l.id, previous); load({ quiet: true }); },
     });
+  }
+
+  // ------------------------------------------------------------------ my list: status + notes
+  function paintStatus(el, l) {
+    for (const b of $$(".act", el)) {
+      const on = l.user_status === b.dataset.status;
+      b.setAttribute("aria-pressed", String(on));
+      b.title = on ? `${STATUS_LABELS[b.dataset.status]} — click to undo` : b.getAttribute("aria-label");
+    }
+    el.classList.toggle("is-fav", l.user_status === "favourite");
+  }
+
+  async function postJSON(url, body) {
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json();
+  }
+
+  function bumpMyCounts(from, to) {
+    const mc = lastData?.my_counts;
+    if (!mc) return;
+    if (from in mc) mc[from] = Math.max(0, mc[from] - 1);
+    if (to in mc) mc[to] += 1;
+    renderMyList(mc);
+  }
+
+  const belongsHere = (l) => state.user_status
+    ? (state.user_status === "mine" ? ["favourite", "contacted"].includes(l.user_status) : l.user_status === state.user_status)
+    : state.show === "visible" ? l.hidden_kind == null && l.user_status !== "not_interested"
+      : state.show === "not_interested" ? l.user_status === "not_interested" : true;
+
+  async function setStatus(el, l, clicked) {
+    const previous = l.user_status ?? null;
+    const next = previous === clicked ? null : clicked;
+    // optimistic: paint now, roll back if the server says no
+    l.user_status = next;
+    paintStatus(el, l);
+    bumpMyCounts(previous, next);
+    const leaving = !belongsHere(l);
+    if (leaving) el.classList.add("leaving");
+    try {
+      Object.assign(l, await postJSON(`/api/listings/${l.id}/status`, { status: next }));
+    } catch (e) {
+      l.user_status = previous;
+      paintStatus(el, l);
+      bumpMyCounts(next, previous);
+      el.classList.remove("leaving");
+      toast(`Could not save (${e.message})`);
+      return;
+    }
+    if (leaving) setTimeout(() => load({ quiet: true }), 280);
+    else if (next === "not_interested" || previous === "not_interested") load({ quiet: true });
+    if (next === "not_interested" || (leaving && previous)) {
+      const msg = next === "not_interested" ? "Hidden as not interested" : `Removed from ${STATUS_LABELS[previous]}`;
+      toast(msg, {
+        action: "Undo",
+        onAction: async () => {
+          try { await postJSON(`/api/listings/${l.id}/status`, { status: previous }); } catch (e) { toast(`Undo failed (${e.message})`); }
+          load({ quiet: true });
+        },
+      });
+    }
+  }
+
+  function paintNote(el, l) {
+    const line = $(".note-line", el);
+    line.hidden = !l.note;
+    $("span", line).textContent = l.note || "";
+    line.title = l.note ? `${l.note}\n\nClick to edit` : "";
+    $(".add-note span", el).textContent = l.note ? "Edit note" : "Add note";
+  }
+
+  function openNote(el, l) {
+    const box = $(".note-editor", el);
+    const ta = $("textarea", box);
+    const count = $(".note-count", box);
+    if (!box.hidden) { ta.focus(); return; }
+    box.hidden = false;
+    $(".note-line", el).hidden = true;
+    ta.value = l.note || "";
+    const upd = () => { count.textContent = ta.value.length > 800 ? `${ta.value.length} / 1000` : ""; };
+    upd();
+    ta.oninput = upd;
+    ta.focus();
+    const close = () => { box.hidden = true; paintNote(el, l); };
+    const save = async () => {
+      const previous = l.note ?? null;
+      const next = ta.value.trim() || null;
+      l.note = next;  // optimistic
+      close();
+      try {
+        Object.assign(l, await postJSON(`/api/listings/${l.id}/note`, { note: next }));
+        paintNote(el, l);
+      } catch (e) {
+        l.note = previous;
+        paintNote(el, l);
+        toast(`Could not save the note (${e.message})`);
+      }
+    };
+    $(".note-save", box).onclick = save;
+    $(".note-cancel", box).onclick = close;
+    ta.onkeydown = (e) => {
+      if (e.key === "Escape") { e.stopPropagation(); close(); }
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) save();
+    };
   }
 
   // ------------------------------------------------------------------ tooltips
