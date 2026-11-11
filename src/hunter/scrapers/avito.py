@@ -23,7 +23,7 @@ import httpx
 
 from ..config import Area
 from ..models import RawListing, ScrapeResult
-from .text import extract_surface
+from .text import extract_furnished, extract_surface
 
 BASE = "https://www.avito.ma/"
 USER_AGENT = (
@@ -73,9 +73,12 @@ def _param(params: list[dict] | None, key: str):
     return None
 
 
-def _furnished(extra: list[dict] | None) -> bool | None:
+def _furnished(extra: list[dict] | None, title: str | None = None, description: str | None = None) -> bool | None:
+    """Avito's checkbox when ticked; otherwise what the text says ("meublé", "non meublé", "vide")."""
     v = _param(extra, "furnished")
-    return True if v in (True, "1", 1, "true") else None
+    if v in (True, "1", 1, "true"):
+        return True
+    return extract_furnished(" ".join(t for t in (title, description) if t))
 
 
 def parse_search_page(html: str, area: str) -> tuple[list[RawListing], str | None]:
@@ -112,7 +115,7 @@ def parse_search_page(html: str, area: str) -> tuple[list[RawListing], str | Non
                 neighbourhood=(loc.get("area") or {}).get("name"),
                 bedrooms=_int(_param(params.get("secondary"), "rooms")),
                 surface_m2=_surface_from_text(title, description),
-                furnished=_furnished(params.get("extra")),
+                furnished=_furnished(params.get("extra"), title, description),
                 property_type=", ".join(x for x in (cat, typ) if x) or None,
                 photos=photos,
                 posted_at=_local_naive(d.get("listTime")),
@@ -145,7 +148,9 @@ def parse_detail_page(html: str, base: RawListing) -> RawListing:
         neighbourhood=(loc.get("area") or {}).get("name") or base.neighbourhood,
         bedrooms=bedrooms if bedrooms is not None else base.bedrooms,
         surface_m2=surface,
-        furnished=_furnished(params.get("extra")) or base.furnished,
+        furnished=(
+            f if (f := _furnished(params.get("extra"), title, description)) is not None else base.furnished
+        ),
         photos=photos or base.photos,
         posted_at=_local_naive(ad.get("listTime")) or base.posted_at,
     )

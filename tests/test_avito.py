@@ -47,8 +47,13 @@ def test_parse_search_page_extracts_listings():
 
 def test_parse_search_page_furnished_flag():
     listings, _ = parse_search_page(SEARCH, "sala-al-jadida")
-    assert sum(1 for l in listings if l.furnished is True) == 8
-    assert all(l.furnished in (True, None) for l in listings)  # absence of the flag is not "unfurnished"
+    import re
+    furnished = [l for l in listings if l.furnished is True]
+    assert len(furnished) == 15  # 8 via Avito's flag + 7 that say "meublé" in their text
+    # absence of the flag alone is not "unfurnished": only explicit text makes it False
+    for l in listings:
+        if l.furnished is False:
+            assert re.search(r"non[ -]?meubl|\bvide\b|sans meubles", (l.title + " " + (l.description or "")), re.I)
 
 
 def test_parse_search_page_without_next_link():
@@ -140,3 +145,11 @@ def test_scrape_http_error_status_returns_error():
     client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(503, text="no")))
     result = AvitoScraper(client=client, max_pages=1, delay=(0, 0)).scrape(AREA)
     assert result.status == "error" and result.listings == []
+
+
+def test_furnished_falls_back_to_text_when_flag_absent():
+    from hunter.scrapers.avito import _furnished
+    assert _furnished(None, "Appartement meublé à louer", None) is True
+    assert _furnished([], "Appartement à louer", "Appartement non meublé, 2 chambres") is False
+    assert _furnished(None, "Appartement à louer", "2 chambres, salon") is None
+    assert _furnished([{"key": "furnished", "value": True}], "Appartement vide", None) is True
