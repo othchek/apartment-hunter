@@ -1,0 +1,103 @@
+"""Shared data model. Owned by the supervisor — workers: do not edit."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Literal
+
+Source = Literal["avito", "facebook"]
+SOURCES: tuple[str, ...] = ("avito", "facebook")
+
+Category = Literal["rental_monthly", "sale", "short_term", "room_or_shared", "house_villa", "unknown"]
+CATEGORIES: tuple[str, ...] = ("rental_monthly", "sale", "short_term", "room_or_shared", "house_villa", "unknown")
+
+# Kinds of hidden listings, in precedence order. Categories not listed here are visible.
+HIDDEN_KINDS: tuple[str, ...] = ("sale", "short_term", "room_or_shared", "house_villa", "duplicate", "stale")
+
+PricePeriod = Literal["month", "day", "week", "total"]
+
+
+@dataclass
+class RawListing:
+    source: Source
+    source_id: str
+    area: str
+    url: str
+    title: str
+    description: str | None = None
+    price_mad: int | None = None
+    price_period: PricePeriod | None = None
+    city: str | None = None
+    neighbourhood: str | None = None
+    rooms_pieces: int | None = None
+    bedrooms: int | None = None
+    surface_m2: int | None = None
+    furnished: bool | None = None
+    property_type: str | None = None
+    photos: list[str] = field(default_factory=list)
+    posted_at: datetime | None = None
+
+
+@dataclass
+class Classification:
+    category: Category
+    reasons: list[str]
+
+
+@dataclass
+class ScrapeResult:
+    listings: list[RawListing]
+    status: Literal["ok", "login_required", "error"]
+    error: str | None = None
+
+
+_EPOCH = datetime(1970, 1, 1)
+
+
+@dataclass
+class ListingRow(RawListing):
+    id: int = 0
+    category: Category = "unknown"
+    reasons: list[str] = field(default_factory=list)
+    classified: bool = False
+    override_category: Category | None = None
+    duplicate_of: int | None = None
+    stale: bool = False
+    first_seen: datetime = _EPOCH
+    last_seen: datetime = _EPOCH
+
+    @property
+    def effective_category(self) -> Category:
+        return self.override_category or self.category
+
+    @property
+    def effective_rooms(self) -> int | None:
+        if self.bedrooms is not None:
+            return self.bedrooms
+        if self.rooms_pieces is not None:
+            return max(self.rooms_pieces - 1, 0)
+        return None
+
+    @property
+    def hidden_kind(self) -> str | None:
+        if self.effective_category in HIDDEN_KINDS:
+            return self.effective_category
+        if self.duplicate_of is not None:
+            return "duplicate"
+        if self.stale:
+            return "stale"
+        return None
+
+
+@dataclass
+class ListingFilter:
+    area: str | None = None
+    neighbourhood: str | None = None
+    min_price: int | None = None
+    max_price: int | None = None
+    min_rooms: int | None = 2
+    min_surface: int | None = None
+    furnished: bool | None = None
+    sources: tuple[str, ...] = SOURCES
+    posted_within_days: int | None = None
+    show: str = "visible"  # "visible" or one of HIDDEN_KINDS
