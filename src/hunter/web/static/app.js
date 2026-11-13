@@ -338,6 +338,7 @@
     }
     grid.replaceChildren(...cards);
     grid.setAttribute("aria-busy", "false");
+    markZeroCounts();
   }
 
   // Summary tiles + Browse counts describe the main list, so they only update there
@@ -362,12 +363,14 @@
       $(".n", b).textContent = counts[b.dataset.status] ?? 0;
       b.setAttribute("aria-pressed", String(state.user_status === b.dataset.status));
     }
+    markZeroCounts();
   }
 
   function renderHidden(counts) {
     const ul = $("#hidden-counts");
     const total = Object.values(counts).reduce((a, b) => a + b, 0);
     $("#hidden-total").textContent = total ? `${total} total` : "";
+    $("#hidden-collapsed-n").textContent = total || "";
     ul.replaceChildren(...Object.keys(KIND_LABELS).map((k) => {
       const li = document.createElement("li");
       li.dataset.kind = k;
@@ -808,6 +811,25 @@
   $("#close-drawer").addEventListener("click", closeDrawer);
   scrim.addEventListener("click", closeDrawer);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeMenu(); closeDrawer(); hideTip(); } });
+
+  // ------------------------------------------------------------------ collapsible rail
+  // Desktop only: the sidebar folds to an icon rail (comp 3.1). Remembered per browser.
+  const railToggle = $("#rail-toggle");
+  function setRail(collapsed) {
+    document.documentElement.dataset.rail = collapsed ? "collapsed" : "open";
+    railToggle.setAttribute("aria-expanded", String(!collapsed));
+    const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
+    railToggle.setAttribute("aria-label", label);
+    railToggle.title = label;
+    try { localStorage.setItem("hunter.rail", collapsed ? "collapsed" : "open"); } catch {}
+  }
+  railToggle.addEventListener("click", () => setRail(document.documentElement.dataset.rail !== "collapsed"));
+  $("#hidden-collapsed").addEventListener("click", () => setRail(false));
+  setRail(document.documentElement.dataset.rail === "collapsed");
+  // rail count badges: don't show a "0" bubble
+  function markZeroCounts() {
+    for (const n of $$(".sidebar .n")) n.classList.toggle("zero", !n.textContent.trim() || n.textContent.trim() === "0");
+  }
 
   // ------------------------------------------------------------------ sliding toggles
   // Segmented controls (area switch, bedrooms, furnished) get one "thumb" that glides to the

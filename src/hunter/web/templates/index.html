@@ -12,6 +12,7 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%230b0b0b'/><path d='M8 16.5 16 10l8 6.5V24h-5v-5h-6v5H8z' fill='none' stroke='white' stroke-width='2' stroke-linejoin='round'/></svg>">
   <script>
     try { const t = localStorage.getItem("hunter.theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+    try { if (localStorage.getItem("hunter.rail") === "collapsed") document.documentElement.dataset.rail = "collapsed"; } catch (e) {}
   </script>
 </head>
 <body>
@@ -28,6 +29,9 @@
             <span class="brand-name">Apartment Hunter</span>
             <span class="area"><span id="area-name">{{ area.label }}</span><span class="area-city" id="area-city">, {{ area.city }}</span></span>
           </div>
+          <button type="button" class="icon-btn rail-toggle" id="rail-toggle" aria-controls="sidebar" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar">
+            <svg class="i" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9.5 4.5v15"/><path class="chev" d="m15.5 10-2 2 2 2"/></svg>
+          </button>
           <button class="icon-btn close-drawer" id="close-drawer" aria-label="Close menu">
             <svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
           </button>
@@ -35,18 +39,18 @@
 
         <div class="area-switch" id="area-switch" role="radiogroup" aria-label="Area">
           {% for a in areas %}<button type="button" role="radio" data-area="{{ a.slug }}" data-label="{{ a.label }}"
-            data-city="{{ a.city }}" data-scope="{{ a.scope }}" aria-checked="{{ 'true' if loop.first else 'false' }}"
+            data-city="{{ a.city }}" data-scope="{{ a.scope }}" data-short="{{ a.label[:1] }}" aria-checked="{{ 'true' if loop.first else 'false' }}"
             title="{{ a.label }}{% if a.scope == 'city' %} (whole city){% else %}, {{ a.city }}{% endif %}">{{ a.label }}</button>{% endfor %}
         </div>
 
         <nav class="side-group" aria-label="Browse">
           <h3 class="group-title">Browse</h3>
           <div class="nav-list">
-            <button type="button" class="nav-row" id="nav-all" aria-current="true">
+            <button type="button" class="nav-row" id="nav-all" aria-current="true" title="Monthly rentals">
               <svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>
               <span>Monthly rentals</span><span class="n" id="nav-all-n"></span>
             </button>
-            <button type="button" class="nav-row" id="nav-drops" aria-pressed="false">
+            <button type="button" class="nav-row" id="nav-drops" aria-pressed="false" title="Price drops">
               <svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
               <span>Price drops</span><span class="n" id="nav-drops-n"></span>
             </button>
@@ -56,8 +60,8 @@
         <nav class="side-group my-list" id="my-list" aria-label="My list">
           <h3 class="group-title">My list</h3>
           <div class="nav-list">
-            <button type="button" class="nav-row my-pill fav" data-status="favourite" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z"/></svg><span>Favourites</span><span class="n">0</span></button>
-            <button type="button" class="nav-row my-pill contact" data-status="contacted" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="M5 4h3.5l1.7 4.3-2.2 1.4a11 11 0 0 0 6.3 6.3l1.4-2.2L20 15.5V19a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/></svg><span>Contacted</span><span class="n">0</span></button>
+            <button type="button" class="nav-row my-pill fav" data-status="favourite" aria-pressed="false" title="Favourites"><svg class="i" viewBox="0 0 24 24"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z"/></svg><span>Favourites</span><span class="n">0</span></button>
+            <button type="button" class="nav-row my-pill contact" data-status="contacted" aria-pressed="false" title="Contacted"><svg class="i" viewBox="0 0 24 24"><path d="M5 4h3.5l1.7 4.3-2.2 1.4a11 11 0 0 0 6.3 6.3l1.4-2.2L20 15.5V19a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/></svg><span>Contacted</span><span class="n">0</span></button>
           </div>
         </nav>
 
@@ -68,6 +72,10 @@
           </div>
           <p class="group-note">Filtered out as noise. Open one to catch mistakes.</p>
           <ul id="hidden-counts" class="hidden-list"></ul>
+          <button type="button" class="nav-row hidden-collapsed" id="hidden-collapsed" title="Hidden for you — open the sidebar to pick a category">
+            <svg class="i" viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c5 0 9 5 9 7a9.6 9.6 0 0 1-2.4 3.4M6.6 6.6C4.4 8 3 10.6 3 12c0 2 4 7 9 7a9.3 9.3 0 0 0 5.4-1.6"/></svg>
+            <span>Hidden for you</span><span class="n" id="hidden-collapsed-n"></span>
+          </button>
         </nav>
 
         <footer class="side-foot">
