@@ -400,9 +400,35 @@
     return s;
   }
 
+  // Photo hosts this browser can't load (Avito's CDN refuses this machine): after 3 failures and no
+  // success, draw those cards as "no photo" at once instead of requesting, failing and collapsing.
+  // Retried after a day; any successful load clears the mark.
+  const PHOTO_HOSTS_KEY = "hunter.blockedPhotoHosts";
+  const photoHosts = (() => {
+    try {
+      const o = JSON.parse(localStorage.getItem(PHOTO_HOSTS_KEY) || "{}");
+      for (const h in o) if (!o[h].since || Date.now() - o[h].since > 864e5) delete o[h];
+      return o;
+    } catch { return {}; }
+  })();
+  const loadedHosts = new Set();
+  const hostOf = (u) => { try { return new URL(u).host; } catch { return ""; } };
+  const hostBlocked = (u) => (photoHosts[hostOf(u)]?.fails || 0) >= 3;
+  function notePhoto(u, ok) {
+    const h = hostOf(u);
+    if (!h) return;
+    if (ok) { loadedHosts.add(h); if (!photoHosts[h]) return; delete photoHosts[h]; }
+    else {
+      if (loadedHosts.has(h)) return;  // one dead photo on a working host proves nothing
+      const e = photoHosts[h] || (photoHosts[h] = { fails: 0, since: Date.now() });
+      e.fails += 1;
+    }
+    try { localStorage.setItem(PHOTO_HOSTS_KEY, JSON.stringify(photoHosts)); } catch {}
+  }
+
   function card(l, i) {
     const el = tpl.content.firstElementChild.cloneNode(true);
-    el.style.setProperty("--i", Math.min(i, 16));
+    el.style.setProperty("--i", Math.min(i, 8));
     el.dataset.id = l.id;
 
     const media = $(".media", el);
@@ -412,7 +438,7 @@
     $(".title", el).title = l.title;
 
     // photos + carousel
-    const photos = (l.photos || []).filter(Boolean);
+    const photos = (l.photos || []).filter((u) => u && !hostBlocked(u));
     let idx = 0;
     const show = (n) => {
       idx = (n + photos.length) % photos.length;
@@ -420,8 +446,8 @@
       img.src = photos[idx];
       $(".counter", el).textContent = `${idx + 1} / ${photos.length}`;
     };
-    img.addEventListener("load", () => media.classList.add("loaded"));
-    img.addEventListener("error", () => { media.classList.add("nophoto"); media.classList.remove("loaded"); });
+    img.addEventListener("load", () => { media.classList.add("loaded"); notePhoto(img.src, true); });
+    img.addEventListener("error", () => { media.classList.add("nophoto"); media.classList.remove("loaded"); notePhoto(img.src, false); });
     if (photos.length) show(0); else media.classList.add("nophoto");
     if (photos.length > 1) {
       $(".nav", el).hidden = false;
@@ -860,6 +886,8 @@
   // ------------------------------------------------------------------ boot
   initThumbs();
   readUrl();
+  // the summary row is visible from the first paint (no jump when data lands) — except in views without it
+  $("#stats").hidden = !!state.user_status || state.show !== "visible";
   syncArea();
   syncForm();
   load();
