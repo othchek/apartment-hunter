@@ -7,9 +7,9 @@
   <meta name="color-scheme" content="light dark">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/style.css?v={{ version }}">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23101828'/><path d='M8 16.5 16 10l8 6.5V24h-5v-5h-6v5H8z' fill='white'/></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%230b0b0b'/><path d='M8 16.5 16 10l8 6.5V24h-5v-5h-6v5H8z' fill='none' stroke='white' stroke-width='2' stroke-linejoin='round'/></svg>">
   <script>
     try { const t = localStorage.getItem("hunter.theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
   </script>
@@ -17,232 +17,233 @@
 <body>
   <a class="skip-link" href="#grid">Skip to listings</a>
   <div class="app">
-    <!-- ============================================================ sidebar: views -->
-    <aside class="sidebar" id="sidebar" aria-label="Navigation">
-      <header class="brand">
-        <div class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v9h-5v-5H9v5H4z"/></svg>
-        </div>
-        <div class="brand-text">
-          <span class="brand-name">Apartment Hunter</span>
-          <span class="area"><span id="area-name">{{ area.label }}</span><span class="area-city" id="area-city">, {{ area.city }}</span></span>
-        </div>
-        <button class="icon-btn close-drawer" id="close-drawer" aria-label="Close menu">
-          <svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
-        </button>
-      </header>
-
-      <div class="area-switch" id="area-switch" role="radiogroup" aria-label="Area">
-        {% for a in areas %}<button type="button" role="radio" data-area="{{ a.slug }}" data-label="{{ a.label }}"
-          data-city="{{ a.city }}" data-scope="{{ a.scope }}" aria-checked="{{ 'true' if loop.first else 'false' }}"
-          title="{{ a.label }}{% if a.scope == 'city' %} (whole city){% else %}, {{ a.city }}{% endif %}">{{ a.label }}</button>{% endfor %}
-      </div>
-
-      <nav class="side-group" aria-label="Browse">
-        <h3 class="group-title">Browse</h3>
-        <div class="nav-list">
-          <button type="button" class="nav-row" id="nav-all" aria-current="true">
-            <svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-            <span>Monthly rentals</span><span class="n" id="nav-all-n"></span>
+    <div class="frame">
+      <!-- ============================================================ rail: views -->
+      <aside class="sidebar" id="sidebar" aria-label="Navigation">
+        <header class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v9h-5v-5H9v5H4z"/></svg>
+          </div>
+          <div class="brand-text">
+            <span class="brand-name">Apartment Hunter</span>
+            <span class="area"><span id="area-name">{{ area.label }}</span><span class="area-city" id="area-city">, {{ area.city }}</span></span>
+          </div>
+          <button class="icon-btn close-drawer" id="close-drawer" aria-label="Close menu">
+            <svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
           </button>
-          <button type="button" class="nav-row" id="nav-drops" aria-pressed="false">
-            <svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
-            <span>Price drops</span><span class="n" id="nav-drops-n"></span>
-          </button>
+        </header>
+
+        <div class="area-switch" id="area-switch" role="radiogroup" aria-label="Area">
+          {% for a in areas %}<button type="button" role="radio" data-area="{{ a.slug }}" data-label="{{ a.label }}"
+            data-city="{{ a.city }}" data-scope="{{ a.scope }}" aria-checked="{{ 'true' if loop.first else 'false' }}"
+            title="{{ a.label }}{% if a.scope == 'city' %} (whole city){% else %}, {{ a.city }}{% endif %}">{{ a.label }}</button>{% endfor %}
         </div>
-      </nav>
 
-      <nav class="side-group my-list" id="my-list" aria-label="My list">
-        <h3 class="group-title">My list</h3>
-        <div class="nav-list">
-          <button type="button" class="nav-row my-pill fav" data-status="favourite" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg><span>Favourites</span><span class="n">0</span></button>
-          <button type="button" class="nav-row my-pill contact" data-status="contacted" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="M5 4h3.5l1.7 4.3-2.2 1.4a11 11 0 0 0 6.3 6.3l1.4-2.2L20 15.5V19a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/></svg><span>Contacted</span><span class="n">0</span></button>
-        </div>
-      </nav>
-
-      <nav class="side-group hidden-box" aria-labelledby="hidden-title">
-        <div class="group-head">
-          <h3 class="group-title" id="hidden-title">Hidden for you</h3>
-          <span class="hint" id="hidden-total"></span>
-        </div>
-        <p class="group-note">Filtered out as noise. Open one to catch mistakes.</p>
-        <ul id="hidden-counts" class="hidden-list"></ul>
-      </nav>
-
-      <footer class="side-foot">
-        <div id="run-status" class="run-status"></div>
-        <button type="button" class="icon-btn bordered" id="theme-toggle" aria-label="Toggle dark mode" title="Toggle dark mode">
-          <svg class="i sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
-          <svg class="i moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
-        </button>
-      </footer>
-    </aside>
-    <div class="scrim" id="scrim" hidden></div>
-
-    <!-- ============================================================ main -->
-    <main class="main">
-      <header class="page-head">
-        <button class="icon-btn bordered open-drawer" id="open-drawer" aria-controls="sidebar" aria-label="Open menu">
-          <svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-        </button>
-        <div class="view-title">
-          <div id="view-back" hidden>
-            <button class="link-btn back" id="back-to-visible">
-              <svg class="i" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>Back to listings
+        <nav class="side-group" aria-label="Browse">
+          <h3 class="group-title">Browse</h3>
+          <div class="nav-list">
+            <button type="button" class="nav-row" id="nav-all" aria-current="true">
+              <svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>
+              <span>Monthly rentals</span><span class="n" id="nav-all-n"></span>
+            </button>
+            <button type="button" class="nav-row" id="nav-drops" aria-pressed="false">
+              <svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
+              <span>Price drops</span><span class="n" id="nav-drops-n"></span>
             </button>
           </div>
-          <h1 id="result-title">Listings</h1>
-          <p id="result-sub" class="muted"></p>
-        </div>
-        <div class="toolbar">
-          <button type="button" class="btn filters-toggle" id="filters-toggle" aria-controls="filters" aria-expanded="false">
-            <svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg>Filters<span class="badge-count" id="filter-count" hidden></span>
+        </nav>
+
+        <nav class="side-group my-list" id="my-list" aria-label="My list">
+          <h3 class="group-title">My list</h3>
+          <div class="nav-list">
+            <button type="button" class="nav-row my-pill fav" data-status="favourite" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z"/></svg><span>Favourites</span><span class="n">0</span></button>
+            <button type="button" class="nav-row my-pill contact" data-status="contacted" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="M5 4h3.5l1.7 4.3-2.2 1.4a11 11 0 0 0 6.3 6.3l1.4-2.2L20 15.5V19a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/></svg><span>Contacted</span><span class="n">0</span></button>
+          </div>
+        </nav>
+
+        <nav class="side-group hidden-box" aria-labelledby="hidden-title">
+          <div class="group-head">
+            <h3 class="group-title" id="hidden-title">Hidden for you</h3>
+            <span class="hint" id="hidden-total"></span>
+          </div>
+          <p class="group-note">Filtered out as noise. Open one to catch mistakes.</p>
+          <ul id="hidden-counts" class="hidden-list"></ul>
+        </nav>
+
+        <footer class="side-foot">
+          <div id="run-status" class="run-status"></div>
+          <button type="button" class="icon-btn" id="theme-toggle" aria-label="Toggle dark mode" title="Toggle dark mode">
+            <svg class="i sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+            <svg class="i moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
           </button>
-          <button type="button" class="btn chip-toggle" id="drops-chip" aria-pressed="false" title="Only listings whose price went down">
-            <svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg><span>Price drops only</span><span class="n"></span>
+        </footer>
+      </aside>
+      <div class="scrim" id="scrim" hidden></div>
+
+      <!-- ============================================================ stage -->
+      <main class="main">
+        <header class="page-head">
+          <button class="obtn open-drawer" id="open-drawer" aria-controls="sidebar" aria-label="Open menu">
+            <svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
           </button>
-          <button class="btn primary" id="refresh">
-            <svg class="i spin-target" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v4.5h-4.5"/></svg>
-            <span>Refresh now</span>
-          </button>
-        </div>
-      </header>
+          <div class="view-title">
+            <div id="view-back" hidden>
+              <button class="link-btn back" id="back-to-visible">
+                <svg class="i" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>Back to listings
+              </button>
+            </div>
+            <h1 id="result-title">Listings</h1>
+            <p id="result-sub" class="muted"></p>
+          </div>
+          <div class="toolbar">
+            <button type="button" class="btn ghost filters-toggle" id="filters-toggle" aria-controls="filters" aria-expanded="false">
+              <svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg>Filters<span class="badge-count" id="filter-count" hidden></span>
+            </button>
+            <button type="button" class="btn ghost chip-toggle" id="drops-chip" aria-pressed="false" title="Only listings whose price went down">
+              <svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg><span>Price drops only</span><span class="n"></span>
+            </button>
+            <button class="btn" id="refresh">
+              <svg class="i spin-target" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v4.5h-4.5"/></svg>
+              <span>Refresh now</span>
+            </button>
+          </div>
+        </header>
 
-      <div id="banner" class="banner" hidden role="alert">
-        <svg class="i" viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17.5v.01"/></svg>
-        <div>
-          <strong>Facebook needs you to log in again.</strong>
-          Run <code>uv run hunter login-facebook</code>, then refresh. Avito results are unaffected.
-        </div>
-      </div>
-
-      <section class="stats" id="stats" aria-label="Summary" hidden>
-        <div class="stat"><span class="stat-label">Matching listings</span><span class="stat-value" id="stat-total">–</span></div>
-        <div class="stat"><span class="stat-label">New in the last 24 h</span><span class="stat-value new" id="stat-new">–</span></div>
-        <div class="stat"><span class="stat-label">Price drops</span><span class="stat-value accent" id="stat-drops">–</span></div>
-        <div class="stat"><span class="stat-label">Hidden as noise</span><span class="stat-value" id="stat-hidden">–</span></div>
-      </section>
-
-      <form id="filters" class="filterbar" autocomplete="off" data-area="{{ area.slug }}" aria-label="Filters">
-        <div class="field">
-          <label for="min_price">Monthly rent <span class="unit">(MAD)</span></label>
-          <div class="range-row">
-            <input type="number" inputmode="numeric" id="min_price" name="min_price" placeholder="Min" min="0" step="500">
-            <span class="dash" aria-hidden="true">–</span>
-            <input type="number" inputmode="numeric" id="max_price" name="max_price" placeholder="Max" min="0" step="500" aria-label="Maximum monthly rent">
+        <div id="banner" class="banner" hidden role="alert">
+          <svg class="i" viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17.5v.01"/></svg>
+          <div>
+            <strong>Facebook needs you to log in again.</strong>
+            Run <code>uv run hunter login-facebook</code>, then refresh. Avito results are unaffected.
           </div>
         </div>
 
-        <div class="field">
-          <span class="label" id="lbl-rooms" title="Bedrooms when known, else pièces − 1">Bedrooms</span>
-          <div class="segmented" role="radiogroup" aria-labelledby="lbl-rooms" data-name="min_rooms">
-            <button type="button" role="radio" data-value="0">Any</button>
-            <button type="button" role="radio" data-value="1">1+</button>
-            <button type="button" role="radio" data-value="2">2+</button>
-            <button type="button" role="radio" data-value="3">3+</button>
-            <button type="button" role="radio" data-value="4">4+</button>
+        <section class="stats" id="stats" aria-label="Summary" hidden>
+          <div class="stat"><span class="stat-value" id="stat-total">–</span><span class="stat-label">Matching listings</span></div>
+          <div class="stat"><span class="stat-value" id="stat-new">–</span><span class="stat-label">New in the last 24 h</span></div>
+          <div class="stat"><span class="stat-value ok" id="stat-drops">–</span><span class="stat-label">Price drops</span></div>
+          <div class="stat"><span class="stat-value" id="stat-hidden">–</span><span class="stat-label">Hidden as noise</span></div>
+        </section>
+
+        <form id="filters" class="filterbar" autocomplete="off" data-area="{{ area.slug }}" aria-label="Filters">
+          <div class="field">
+            <label for="min_price">Monthly rent</label>
+            <div class="range-row">
+              <span class="inp"><input type="number" inputmode="numeric" id="min_price" name="min_price" placeholder="Min" min="0" step="500"><small>MAD</small></span>
+              <span class="dash" aria-hidden="true">–</span>
+              <span class="inp"><input type="number" inputmode="numeric" id="max_price" name="max_price" placeholder="Max" min="0" step="500" aria-label="Maximum monthly rent"><small>MAD</small></span>
+            </div>
           </div>
-        </div>
 
-        <div class="field">
-          <label for="min_surface">Surface <span class="unit">(m² min.)</span></label>
-          <input type="number" inputmode="numeric" id="min_surface" name="min_surface" placeholder="Any size" min="0" step="10" class="w-surface">
-        </div>
-
-        <div class="field">
-          <span class="label" id="lbl-furn">Furnished</span>
-          <div class="segmented" role="radiogroup" aria-labelledby="lbl-furn" data-name="furnished">
-            <button type="button" role="radio" data-value="">Either</button>
-            <button type="button" role="radio" data-value="true">Furnished</button>
-            <button type="button" role="radio" data-value="false">Empty</button>
+          <div class="field">
+            <span class="label" id="lbl-rooms" title="Bedrooms when known, else pièces − 1">Bedrooms, at least</span>
+            <div class="segmented" role="radiogroup" aria-labelledby="lbl-rooms" data-name="min_rooms">
+              <button type="button" role="radio" data-value="0">Any</button>
+              <button type="button" role="radio" data-value="1">1</button>
+              <button type="button" role="radio" data-value="2">2</button>
+              <button type="button" role="radio" data-value="3">3</button>
+              <button type="button" role="radio" data-value="4">4</button>
+            </div>
           </div>
-        </div>
 
-        <div class="field">
-          <label for="posted_within_days">Posted within</label>
-          <div class="select-wrap">
-            <select id="posted_within_days" name="posted_within_days">
-              <option value="">Any time</option>
-              <option value="1">Last 24 hours</option>
-              <option value="3">Last 3 days</option>
-              <option value="7">Last week</option>
-              <option value="30">Last month</option>
-            </select>
+          <div class="field">
+            <label for="min_surface">Surface, at least</label>
+            <span class="inp w-surface"><input type="number" inputmode="numeric" id="min_surface" name="min_surface" placeholder="Any" min="0" step="10"><small>m²</small></span>
           </div>
-        </div>
 
-        <div class="field">
-          <span class="label">Source</span>
-          <div class="pills" data-name="sources">
-            <button type="button" class="pill src-avito" data-value="avito" aria-pressed="true"><span class="dot"></span>Avito</button>
-            <button type="button" class="pill src-facebook" data-value="facebook" aria-pressed="true"><span class="dot"></span>Marketplace</button>
+          <div class="field">
+            <span class="label" id="lbl-furn">Furnished</span>
+            <div class="segmented" role="radiogroup" aria-labelledby="lbl-furn" data-name="furnished">
+              <button type="button" role="radio" data-value="">Either</button>
+              <button type="button" role="radio" data-value="true">Furnished</button>
+              <button type="button" role="radio" data-value="false">Empty</button>
+            </div>
           </div>
+
+          <div class="field">
+            <label for="posted_within_days">Published within</label>
+            <div class="select-wrap">
+              <select id="posted_within_days" name="posted_within_days">
+                <option value="">Any time</option>
+                <option value="1">Last 24 hours</option>
+                <option value="3">Last 3 days</option>
+                <option value="7">Last week</option>
+                <option value="30">Last month</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <span class="label">Sites</span>
+            <div class="pills" data-name="sources">
+              <button type="button" class="pill src-avito" data-value="avito" aria-pressed="true">Avito</button>
+              <button type="button" class="pill src-facebook" data-value="facebook" aria-pressed="true">Marketplace</button>
+            </div>
+          </div>
+
+          <div class="field field-wide">
+            <span class="label">Neighbourhood <button type="button" class="link-btn" id="hoods-clear" hidden>Clear</button></span>
+            <div class="pills" id="hoods" data-name="neighbourhood"><span class="muted small">Loading…</span></div>
+          </div>
+
+          <button type="button" class="link-btn reset" id="reset">Reset filters</button>
+        </form>
+
+        <section id="grid" class="grid" aria-live="polite" aria-busy="true" tabindex="-1"></section>
+
+        <div id="empty" class="empty" hidden>
+          <div class="empty-icon" aria-hidden="true">
+            <svg class="i" viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 9.5V20h14V9.5"/><circle cx="12" cy="14" r="2.6"/><path d="m14 16 2 2"/></svg>
+          </div>
+          <h3>Nothing matches these filters</h3>
+          <p class="muted">Try widening the price range or lowering the bedroom count.</p>
+          <button class="btn" id="empty-reset">Reset filters</button>
         </div>
-
-        <div class="field field-wide">
-          <span class="label">Neighbourhood <button type="button" class="link-btn" id="hoods-clear" hidden>Clear</button></span>
-          <div class="pills" id="hoods" data-name="neighbourhood"><span class="muted small">Loading…</span></div>
-        </div>
-
-        <button type="button" class="link-btn reset" id="reset">Reset filters</button>
-      </form>
-
-      <section id="grid" class="grid" aria-live="polite" aria-busy="true" tabindex="-1"></section>
-
-      <div id="empty" class="empty" hidden>
-        <div class="empty-icon" aria-hidden="true">
-          <svg class="i" viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 9.5V20h14V9.5"/><circle cx="12" cy="14" r="2.6"/><path d="m14 16 2 2"/></svg>
-        </div>
-        <h3>Nothing matches these filters</h3>
-        <p class="muted">Try widening the price range or lowering the bedroom count.</p>
-        <button class="btn" id="empty-reset">Reset filters</button>
-      </div>
-    </main>
+      </main>
+    </div>
   </div>
 
   <div id="toasts" class="toasts" aria-live="polite"></div>
 
   <template id="card-tpl">
     <article class="card">
-      <a class="media" target="_blank" rel="noopener noreferrer" tabindex="-1">
-        <div class="ph"></div>
-        <img alt="" loading="lazy" decoding="async">
-        <div class="nav" hidden>
-          <button type="button" class="nav-btn prev" aria-label="Previous photo"><svg class="i" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
-          <button type="button" class="nav-btn next" aria-label="Next photo"><svg class="i" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
-          <span class="counter"></span>
-        </div>
-      </a>
+      <div class="photo">
+        <a class="media" target="_blank" rel="noopener noreferrer" tabindex="-1">
+          <div class="ph"></div>
+          <img alt="" loading="lazy" decoding="async">
+          <div class="np" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m21 15-5-5-9 9"/></svg>No photo in the ad</div>
+          <div class="price"></div>
+          <div class="nav" hidden>
+            <button type="button" class="nav-btn prev" aria-label="Previous photo"><svg class="i" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+            <button type="button" class="nav-btn next" aria-label="Next photo"><svg class="i" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+            <span class="counter"></span>
+          </div>
+        </a>
+        <button type="button" class="act fav rbtn" data-status="favourite" aria-pressed="false" aria-label="Favourite" title="Favourite"><svg class="i" viewBox="0 0 24 24"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z"/></svg></button>
+      </div>
       <div class="body">
-        <div class="card-top">
-          <span class="src"></span>
-          <div class="badges"></div>
-          <span class="age"></span>
-        </div>
-        <div class="price"></div>
-        <a class="title" target="_blank" rel="noopener noreferrer"></a>
-        <dl class="facts"></dl>
+        <a class="title" dir="auto" target="_blank" rel="noopener noreferrer"></a>
+        <p class="facts"></p>
+        <p class="meta"><span class="place"><span></span></span><span class="age"></span><span class="src"></span></p>
+        <div class="badges"></div>
         <ul class="amenities" aria-label="Amenities" hidden></ul>
         <p class="note-line" hidden><svg class="i" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg><span></span></p>
         <div class="note-editor" hidden>
           <textarea rows="3" maxlength="1000" placeholder="Visit on Thursday, ask about the deposit…" aria-label="Note"></textarea>
           <div class="note-actions">
             <span class="muted small note-count"></span>
-            <button type="button" class="btn small ghost note-cancel">Cancel</button>
-            <button type="button" class="btn small primary note-save">Save note</button>
+            <button type="button" class="btn sm ghost note-cancel">Cancel</button>
+            <button type="button" class="btn sm note-save">Save note</button>
           </div>
         </div>
-        <span class="place"><svg class="i" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span></span></span>
-      </div>
-      <div class="actions">
-        <button type="button" class="act fav" data-status="favourite" aria-pressed="false" aria-label="Favourite" title="Favourite"><svg class="i" viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg></button>
-        <button type="button" class="act contact" data-status="contacted" aria-pressed="false" aria-label="Contacted" title="Contacted"><svg class="i" viewBox="0 0 24 24"><path d="M5 4h3.5l1.7 4.3-2.2 1.4a11 11 0 0 0 6.3 6.3l1.4-2.2L20 15.5V19a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/></svg></button>
-        <button type="button" class="act nope" data-status="not_interested" aria-pressed="false" aria-label="Not interested" title="Not interested — hide it"><svg class="i" viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c5 0 9 5 9 7a9.6 9.6 0 0 1-2.4 3.4M6.6 6.6C4.4 8 3 10.6 3 12c0 2 4 7 9 7a9.3 9.3 0 0 0 5.4-1.6"/></svg></button>
-        <button type="button" class="tool add-note"><span>Add note</span></button>
-        <div class="menu-wrap">
-          <button type="button" class="tool icon menu-btn" aria-haspopup="menu" aria-label="Wrong category?" title="Wrong category?">
-            <svg class="i" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg>
-          </button>
+        <div class="actions">
+          <button type="button" class="act contact obtn sm" data-status="contacted" aria-pressed="false" aria-label="Contacted" title="Contacted"><svg class="i" viewBox="0 0 24 24"><path d="M5 4h3.5l1.7 4.3-2.2 1.4a11 11 0 0 0 6.3 6.3l1.4-2.2L20 15.5V19a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/></svg></button>
+          <button type="button" class="act nope obtn sm" data-status="not_interested" aria-pressed="false" aria-label="Not interested" title="Not interested — hide it"><svg class="i" viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c5 0 9 5 9 7a9.6 9.6 0 0 1-2.4 3.4M6.6 6.6C4.4 8 3 10.6 3 12c0 2 4 7 9 7a9.3 9.3 0 0 0 5.4-1.6"/></svg></button>
+          <button type="button" class="tool add-note"><svg class="i" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg><span>Add note</span></button>
+          <div class="menu-wrap">
+            <button type="button" class="obtn sm menu-btn" aria-haspopup="menu" aria-label="Wrong category?" title="Wrong category?">
+              <svg class="i" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg>
+            </button>
+          </div>
         </div>
       </div>
     </article>

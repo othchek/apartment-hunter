@@ -84,14 +84,8 @@
     for (const [lim, unit, div] of steps) if (s < lim) return rtf.format(-Math.floor(s / (div || 1)), unit);
     return "";
   }
-  // 0 → "0" (ground floor), 1 → "1st", 2 → "2nd", 3 → "3rd", 11 → "11th"; unknown → "—"
-  function floorLabel(n) {
-    if (n == null) return "—";
-    if (n === 0) return "0";
-    const teen = n % 100 >= 11 && n % 100 <= 13;
-    const suf = teen ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th");
-    return `${n}${suf}`;
-  }
+  // the label above the big price on the photo
+  const PER_LABELS = { "/ month": "Monthly rent", "/ night": "Per night", "/ week": "Per week", "": "Price" };
   function priceParts(l) {
     const fromText = l.price_mad == null && l.price_hint_mad != null;
     const amount = fromText ? l.price_hint_mad : l.price_mad;
@@ -262,7 +256,7 @@
     grid.replaceChildren(...Array.from({ length: n }, () => {
       const el = document.createElement("article");
       el.className = "card skeleton";
-      el.innerHTML = '<div class="media"><div class="ph"></div></div><div class="body"><div class="sk-line w80"></div><div class="sk-line w60"></div><div class="sk-line w40"></div></div>';
+      el.innerHTML = '<div class="photo"><div class="media"><div class="ph"></div></div></div><div class="body"><div class="sk-line w80"></div><div class="sk-line w60"></div><div class="sk-line w40"></div></div>';
       return el;
     }));
   }
@@ -436,9 +430,17 @@
     const [amount, per, fromText] = priceParts(l);
     const price = $(".price", el);
     if (fromText) price.title = "No price field — amount read from the listing text";
-    const b = document.createElement("b"); b.textContent = amount;
-    const s = document.createElement("span"); s.textContent = per;
-    price.append(b, s);
+    const small = document.createElement("small");
+    small.textContent = PER_LABELS[per] ?? "Price";
+    const b = document.createElement("b");
+    const m = amount.match(/^(.*) MAD$/);
+    if (m) {
+      b.textContent = m[1];
+      const unit = document.createElement("span");
+      unit.textContent = "MAD";
+      b.append(unit);
+    } else b.textContent = amount;
+    price.append(small, b);
     const src = $(".src", el);
     src.classList.add(l.source);
     src.textContent = l.source === "facebook" ? "Marketplace" : "Avito";
@@ -463,31 +465,29 @@
         { title: `Was ${fmtMAD(l.prev_price)} MAD${when ? ` on ${when}` : ""}`, reasons: [] }));
     }
 
-    // facts
-    // facts: a fixed three-cell spec box (beds · surface · furnished)
+    // facts: one line — "3 bedrooms · 118 m² · Floor 3 · Furnished"; unknowns stay visible, greyed
     const facts = $(".facts", el);
-    const fact = (label, value, { unknown = false, tip = "" } = {}) => {
-      const cell = document.createElement("div");
-      if (unknown) cell.className = "unknown";
-      if (tip) cell.title = tip;
-      const dt = document.createElement("dt");
-      dt.textContent = label;
-      const dd = document.createElement("dd");
-      dd.textContent = value;
-      cell.append(dt, dd);
-      facts.append(cell);
+    const fact = (text, { unknown = false, tip = "" } = {}) => {
+      const span = document.createElement("span");
+      span.textContent = text;
+      if (unknown) span.className = "unk";
+      if (tip) span.title = tip;
+      facts.append(span);
     };
+    const beds = (n, approx = "") => (n === 0 ? "Studio" : `${approx}${n} bedroom${n === 1 ? "" : "s"}`);
     if (l.effective_rooms != null) {
-      const tip = l.bedrooms != null ? "Bedrooms" : `${l.rooms_pieces} pièces (bedrooms ≈ pièces − 1)`;
-      fact("Beds", l.effective_rooms === 0 ? "Studio" : String(l.effective_rooms), { tip });
+      const tip = l.bedrooms != null ? "" : `${l.rooms_pieces} pièces (bedrooms ≈ pièces − 1)`;
+      fact(beds(l.effective_rooms), { tip });
     } else if (l.rooms_hint != null) {
-      fact("Beds", l.rooms_hint === 0 ? "Studio" : `≈ ${l.rooms_hint}`, { tip: "Estimated from the title" });
-    } else fact("Beds", "?", { unknown: true, tip: "Room count not stated" });
-    fact("Surface", l.surface_m2 ? `${l.surface_m2} m²` : "—", { unknown: !l.surface_m2, tip: l.surface_m2 ? "" : "Not stated in the ad" });
-    fact("Floor", floorLabel(l.floor), {
-      unknown: l.floor == null, tip: l.floor === 0 ? "Ground floor (rez-de-chaussée)" : l.floor == null ? "Not stated in the ad" : "" });
-    fact("Furnished", l.furnished === true ? "Yes" : l.furnished === false ? "No" : "—",
-      { unknown: l.furnished == null, tip: l.furnished == null ? "Not stated in the ad" : "" });
+      fact(beds(l.rooms_hint, "≈ "), { tip: "Estimated from the title" });
+    } else fact("Bedrooms ?", { unknown: true, tip: "Room count not stated" });
+    if (l.surface_m2) fact(`${l.surface_m2} m²`);
+    else fact("m² ?", { unknown: true, tip: "Surface not stated in the ad" });
+    if (l.floor != null) fact(`Floor ${l.floor}`, { tip: l.floor === 0 ? "Ground floor (rez-de-chaussée)" : "" });
+    else fact("Floor ?", { unknown: true, tip: "Floor not stated in the ad" });
+    if (l.furnished === true) fact("Furnished");
+    else if (l.furnished === false) fact("Unfurnished");
+    else fact("Furnishing ?", { unknown: true, tip: "Not stated in the ad" });
 
     // amenities the source ticked (Avito only), as quiet labels under the spec box
     const amen = $(".amenities", el);
@@ -504,7 +504,7 @@
       const ul = document.createElement("ul");
       ul.className = "reasons";
       for (const r of l.reasons) { const li = document.createElement("li"); li.textContent = r; ul.append(li); }
-      facts.after(ul);
+      $(".meta", el).after(ul);
     }
 
     $(".place span", el).textContent = l.neighbourhood || l.city || "—";
