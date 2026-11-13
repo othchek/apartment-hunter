@@ -38,13 +38,6 @@
   const MY_LABELS = { favourite: "Favourites", contacted: "Contacted" };
   const STATUS_LABELS = { favourite: "Favourite", contacted: "Contacted", not_interested: "Not interested" };
 
-  const ICONS = {
-    bed: '<svg class="i" viewBox="0 0 24 24"><path d="M3 18v-7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v7M3 15h18M3 18v2M21 18v2M7 9V6.5A1.5 1.5 0 0 1 8.5 5h7A1.5 1.5 0 0 1 17 6.5V9"/></svg>',
-    area: '<svg class="i" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
-    sofa: '<svg class="i" viewBox="0 0 24 24"><path d="M5 11V8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3M3 13a2 2 0 1 1 4 0v2h10v-2a2 2 0 1 1 4 0v4H3zM6 17v2M18 17v2"/></svg>',
-    empty: '<svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16"/></svg>',
-  };
-
   // ------------------------------------------------------------------ state
   const state = {};
   function readUrl() {
@@ -205,6 +198,30 @@
     writeUrl();
     if (lastData) render(lastData);
   });
+  // Sidebar "Browse" rows: back to the main list, or the price-drops slice of it
+  $("#nav-all").addEventListener("click", () => {
+    state.show = "visible"; state.user_status = ""; state.drops = false;
+    changed();
+    closeDrawer();
+  });
+  $("#nav-drops").addEventListener("click", () => {
+    if (state.show !== "visible" || state.user_status) {
+      state.show = "visible"; state.user_status = ""; state.drops = true;
+      changed();
+    } else {
+      state.drops = !state.drops;
+      writeUrl();
+      if (lastData) render(lastData);
+    }
+    closeDrawer();
+  });
+  // Phone/tablet: the filter bar folds away behind a "Filters" button
+  const filtersToggle = $("#filters-toggle");
+  filtersToggle.addEventListener("click", () => {
+    const open = !document.body.classList.contains("filters-open");
+    document.body.classList.toggle("filters-open", open);
+    filtersToggle.setAttribute("aria-expanded", String(open));
+  });
 
   async function loadHoods() {
     const box = $("#hoods");
@@ -269,6 +286,7 @@
     const listings = state.drops ? drops : data.listings;
     const myView = !!state.user_status;
     const hiddenView = state.show !== "visible" && !myView;
+    renderNavAndStats(data, drops, !myView && !hiddenView);
     document.body.classList.toggle("my-view", myView);
     $("#view-back").hidden = !hiddenView && !myView;
     const h2 = $("#result-title");
@@ -313,6 +331,23 @@
     }
     grid.replaceChildren(...cards);
     grid.setAttribute("aria-busy", "false");
+  }
+
+  // Summary tiles + Browse counts describe the main list, so they only update there
+  function renderNavAndStats(data, drops, mainView) {
+    $("#stats").hidden = !mainView;
+    $("#nav-all").setAttribute("aria-current", String(mainView && !state.drops));
+    const navDrops = $("#nav-drops");
+    navDrops.setAttribute("aria-pressed", String(mainView && state.drops));
+    if (!mainView) return;
+    const hiddenTotal = Object.values(data.hidden_counts || {}).reduce((a, b) => a + b, 0);
+    $("#stat-total").textContent = data.listings.length;
+    $("#stat-new").textContent = data.listings.filter((l) => l.is_new).length;
+    $("#stat-drops").textContent = drops.length;
+    $("#stat-hidden").textContent = hiddenTotal;
+    $("#nav-all-n").textContent = data.listings.length;
+    $("#nav-drops-n").textContent = drops.length;
+    navDrops.disabled = !drops.length && !state.drops;
   }
 
   function renderMyList(counts) {
@@ -409,24 +444,28 @@
     }
 
     // facts
+    // facts: a fixed three-cell spec box (beds · surface · furnished)
     const facts = $(".facts", el);
-    const fact = (icon, text, cls = "", tip = "") => {
-      const li = document.createElement("li");
-      li.className = cls;
-      li.innerHTML = icon;
-      li.append(text);
-      if (tip) li.title = tip;
-      facts.append(li);
+    const fact = (label, value, { unknown = false, tip = "" } = {}) => {
+      const cell = document.createElement("div");
+      if (unknown) cell.className = "unknown";
+      if (tip) cell.title = tip;
+      const dt = document.createElement("dt");
+      dt.textContent = label;
+      const dd = document.createElement("dd");
+      dd.textContent = value;
+      cell.append(dt, dd);
+      facts.append(cell);
     };
     if (l.effective_rooms != null) {
       const tip = l.bedrooms != null ? "Bedrooms" : `${l.rooms_pieces} pièces (bedrooms ≈ pièces − 1)`;
-      fact(ICONS.bed, l.effective_rooms === 0 ? "Studio" : `${l.effective_rooms} bed`, "", tip);
+      fact("Beds", l.effective_rooms === 0 ? "Studio" : String(l.effective_rooms), { tip });
     } else if (l.rooms_hint != null) {
-      fact(ICONS.bed, l.rooms_hint === 0 ? "Studio" : `${l.rooms_hint} bed`, "", "Estimated from the title");
-    } else fact(ICONS.bed, "rooms ?", "unknown", "Room count not stated");
-    if (l.surface_m2) fact(ICONS.area, `${l.surface_m2} m²`);
-    if (l.furnished === true) fact(ICONS.sofa, "Furnished");
-    else if (l.furnished === false) fact(ICONS.empty, "Unfurnished");
+      fact("Beds", l.rooms_hint === 0 ? "Studio" : `≈ ${l.rooms_hint}`, { tip: "Estimated from the title" });
+    } else fact("Beds", "?", { unknown: true, tip: "Room count not stated" });
+    fact("Surface", l.surface_m2 ? `${l.surface_m2} m²` : "—", { unknown: !l.surface_m2 });
+    fact("Furnished", l.furnished === true ? "Yes" : l.furnished === false ? "No" : "Not stated",
+      { unknown: l.furnished == null });
 
     // reasons visible inline on hidden views
     if (l.hidden_kind && l.reasons?.length) {
