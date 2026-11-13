@@ -400,3 +400,24 @@ def test_unknown_area_is_422(two_areas):
 def test_page_has_area_switch(tmp_path):
     html = TestClient(create_app(tmp_path / "w.db")).get("/").text
     assert 'id="area-switch"' in html and 'data-area="kenitra"' in html and 'data-area="sala-al-jadida"' in html
+
+
+def test_reposted_listing_is_not_new_and_exposes_amenities(tmp_path):
+    path = tmp_path / "h.db"
+    conn = storage.connect(path)
+    bumped = raw("b1", "Appartement 2 chambres", 4000, bedrooms=2)
+    bumped.posted_at, bumped.refreshed_at = NOW - timedelta(days=200), NOW - timedelta(hours=2)
+    bumped.amenities = ["parking", "elevator"]
+    fresh = raw("f1", "Appartement 2 chambres neuf", 4200, bedrooms=2)
+    fresh.posted_at = fresh.refreshed_at = NOW - timedelta(hours=1)
+    for l in (bumped, fresh):
+        (i,) = storage.upsert_listings(conn, [l], NOW)  # both first seen just now
+        storage.set_classification(conn, i, Classification("rental_monthly", ["ok"]))
+    conn.close()
+    got = {l["title"]: l for l in TestClient(create_app(path)).get("/api/listings").json()["listings"]}
+    b, f = got["Appartement 2 chambres"], got["Appartement 2 chambres neuf"]
+    assert b["reposted"] is True and b["is_new"] is False
+    assert b["amenities"] == ["parking", "elevator"] and b["refreshed_at"]
+    assert f["reposted"] is False and f["is_new"] is True and f["amenities"] == []
+    # newest real posting first: the bump does not lift the old ad to the top
+    assert [l["title"] for l in TestClient(create_app(path)).get("/api/listings").json()["listings"]][0] == f["title"]

@@ -144,3 +144,50 @@ def test_furnished_filter_puts_confirmed_before_not_stated(tmp_path):
     assert [r.source_id for r in rows] == ["empty_old", "unk_new"]
     rows, _ = storage.query(conn, ListingFilter())
     assert [r.source_id for r in rows] == ["furn", "unk_new", "empty_old"]
+
+
+def test_amenities_and_refreshed_at_round_trip(tmp_path):
+    conn = storage.connect(tmp_path / "db.sqlite")
+    bumped = T0 + timedelta(days=30)
+    storage.upsert_listings(conn, [L("a", amenities=["parking", "elevator"], posted_at=T0, refreshed_at=bumped)], T0)
+    row = storage.all_rows(conn)[0]
+    assert row.amenities == ["parking", "elevator"]
+    assert row.posted_at == T0
+    assert row.refreshed_at == bumped
+
+
+def test_empty_amenities_do_not_wipe_known_ones(tmp_path):
+    conn = storage.connect(tmp_path / "db.sqlite")
+    storage.upsert_listings(conn, [L("a", amenities=["parking"])], T0)
+    storage.upsert_listings(conn, [L("a")], T0 + timedelta(hours=1))
+    assert storage.all_rows(conn)[0].amenities == ["parking"]
+
+
+def test_new_listing_without_amenities_reads_back_empty(tmp_path):
+    conn = storage.connect(tmp_path / "db.sqlite")
+    storage.upsert_listings(conn, [L("a")], T0)
+    row = storage.all_rows(conn)[0]
+    assert row.amenities == [] and row.refreshed_at is None
+
+
+def test_old_database_gains_amenities_and_refreshed_at(tmp_path):
+    import sqlite3
+    path = tmp_path / "old.sqlite"
+    old = sqlite3.connect(path)
+    old.executescript(storage.SCHEMA.replace("    amenities TEXT NOT NULL DEFAULT '[]',\n", "")
+                      .replace("    refreshed_at TEXT,\n", ""))
+    old.execute("INSERT INTO listings (source, source_id, area, url, title, first_seen, last_seen) "
+                "VALUES ('avito','x','sala-al-jadida','https://x','t',?,?)", (T0.isoformat(), T0.isoformat()))
+    old.commit()
+    old.close()
+    conn = storage.connect(path)
+    row = storage.all_rows(conn)[0]
+    assert row.amenities == [] and row.refreshed_at is None
+
+
+def test_reposted_when_refreshed_well_after_posting():
+    from hunter.models import ListingRow
+    base = dict(source="avito", source_id="a", area="x", url="https://x", title="t")
+    assert ListingRow(**base, posted_at=T0, refreshed_at=T0 + timedelta(days=30)).reposted
+    assert not ListingRow(**base, posted_at=T0, refreshed_at=T0 + timedelta(days=1)).reposted
+    assert not ListingRow(**base, posted_at=T0).reposted

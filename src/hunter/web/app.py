@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from .. import storage
 from ..classify import extract_price_hint, rooms_hint
 from ..config import AREAS
-from ..models import CATEGORIES, HIDDEN_KINDS, SOURCES, USER_STATUSES, ListingFilter, ListingRow
+from ..models import AMENITIES, CATEGORIES, HIDDEN_KINDS, SOURCES, USER_STATUSES, ListingFilter, ListingRow
 
 NEW_WITHIN = timedelta(hours=24)
 WEB_DIR = Path(__file__).parent
@@ -81,7 +81,11 @@ def listing_json(r: ListingRow, now: datetime) -> dict[str, Any]:
         "photos": [p for p in r.photos if _safe_url(p)],
         "first_seen": _iso(r.first_seen),
         "posted_at": _iso(r.posted_at),
-        "is_new": r.first_seen >= now - NEW_WITHIN,
+        "refreshed_at": _iso(r.refreshed_at),
+        "reposted": r.reposted,
+        # new to us AND a genuinely new offer — an old ad bumped back to the top is "reposted", not new
+        "is_new": r.first_seen >= now - NEW_WITHIN and not r.reposted,
+        "amenities": [a for a in r.amenities if a in AMENITIES],
         "category": r.category,
         "override_category": r.override_category,
         "effective_category": r.effective_category,

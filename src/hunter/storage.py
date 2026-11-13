@@ -20,7 +20,8 @@ from .models import (
 
 RAW_FIELDS = [f.name for f in fields(RawListing)]
 _KEY = ("source", "source_id")
-_DT_FIELDS = {"posted_at", "first_seen", "last_seen", "price_changed_at"}
+_DT_FIELDS = {"posted_at", "refreshed_at", "first_seen", "last_seen", "price_changed_at"}
+_JSON_LIST_FIELDS = {"photos", "amenities"}  # stored as JSON text; an empty list never overwrites a known one
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS listings (
@@ -42,6 +43,8 @@ CREATE TABLE IF NOT EXISTS listings (
     property_type TEXT,
     photos TEXT NOT NULL DEFAULT '[]',
     posted_at TEXT,
+    refreshed_at TEXT,
+    amenities TEXT NOT NULL DEFAULT '[]',
     category TEXT NOT NULL DEFAULT 'unknown',
     reasons TEXT NOT NULL DEFAULT '[]',
     classified INTEGER NOT NULL DEFAULT 0,
@@ -89,7 +92,8 @@ def connect(path: str | Path) -> sqlite3.Connection:
 
 
 # Columns added after the first release: (name, SQL type). Old databases get them on connect.
-_ADDED_COLUMNS = [("user_status", "TEXT"), ("note", "TEXT"), ("prev_price", "INTEGER"), ("price_changed_at", "TEXT")]
+_ADDED_COLUMNS = [("user_status", "TEXT"), ("note", "TEXT"), ("prev_price", "INTEGER"), ("price_changed_at", "TEXT"),
+                  ("refreshed_at", "TEXT"), ("amenities", "TEXT NOT NULL DEFAULT '[]'")]
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
@@ -103,7 +107,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
 def _enc(name: str, value):
     if value is None:
         return None
-    if name == "photos":
+    if name in _JSON_LIST_FIELDS:
         return json.dumps(value)
     if name in _DT_FIELDS:
         return value.isoformat()
@@ -114,7 +118,8 @@ def _enc(name: str, value):
 
 def _row(r: sqlite3.Row) -> ListingRow:
     d = dict(r)
-    d["photos"] = json.loads(d["photos"] or "[]")
+    for k in _JSON_LIST_FIELDS:
+        d[k] = json.loads(d[k] or "[]")
     d["reasons"] = json.loads(d["reasons"] or "[]")
     for k in _DT_FIELDS:
         if d.get(k):
@@ -142,8 +147,9 @@ def upsert_listings(conn: sqlite3.Connection, listings: list[RawListing], now: d
             if existing is None:
                 cols = RAW_FIELDS + ["first_seen", "last_seen"]
                 vals = [_enc(n, getattr(l, n)) for n in RAW_FIELDS] + [now.isoformat(), now.isoformat()]
-                if vals[cols.index("photos")] is None:
-                    vals[cols.index("photos")] = "[]"
+                for k in _JSON_LIST_FIELDS:
+                    if vals[cols.index(k)] is None:
+                        vals[cols.index(k)] = "[]"
                 cur = conn.execute(
                     f"INSERT INTO listings ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})", vals
                 )
@@ -156,7 +162,7 @@ def upsert_listings(conn: sqlite3.Connection, listings: list[RawListing], now: d
                 if n in _KEY:
                     continue
                 v = getattr(l, n)
-                if v is None or (n == "photos" and not v):
+                if v is None or (n in _JSON_LIST_FIELDS and not v):
                     continue
                 enc = _enc(n, v)
                 if existing[n] != enc:

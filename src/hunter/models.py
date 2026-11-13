@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 
 Source = Literal["avito", "facebook"]
@@ -24,6 +24,14 @@ USER_STATUSES: tuple[str, ...] = ("favourite", "contacted", "not_interested")
 
 PricePeriod = Literal["month", "day", "week", "total"]
 
+# Ticked features a source reports (Avito's checkbox ids). "furnished" has its own field.
+AMENITIES: tuple[str, ...] = (
+    "parking", "elevator", "airconditioner", "heater", "balcony", "terrace", "security", "janitor", "furnished_kitchen",
+)
+
+# A listing whose source time was bumped this long after its real posting date is a repost, not a new offer.
+REPOSTED_AFTER = timedelta(days=7)
+
 
 @dataclass
 class RawListing:
@@ -43,7 +51,11 @@ class RawListing:
     furnished: bool | None = None
     property_type: str | None = None
     photos: list[str] = field(default_factory=list)
+    # When the ad was FIRST posted. For Avito this is estimated from the ad number when the
+    # site's own time has been reset by a bump; the site's time goes in refreshed_at.
     posted_at: datetime | None = None
+    refreshed_at: datetime | None = None  # last "bump"/refresh time as the source shows it, if it has one
+    amenities: list[str] = field(default_factory=list)  # subset of AMENITIES the source says are present
 
 
 @dataclass
@@ -84,6 +96,12 @@ class ListingRow(RawListing):
         if self.prev_price is not None and self.price_mad is not None and self.price_mad < self.prev_price:
             return self.prev_price - self.price_mad
         return None
+
+    @property
+    def reposted(self) -> bool:
+        """True when the source's time was refreshed well after the ad was first posted (an old ad bumped)."""
+        return (self.posted_at is not None and self.refreshed_at is not None
+                and self.refreshed_at - self.posted_at >= REPOSTED_AFTER)
 
     @property
     def effective_category(self) -> Category:
