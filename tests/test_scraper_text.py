@@ -97,6 +97,8 @@ from hunter.scrapers.text import extract_floor
         ("f tabe9 lowl", 1),
         ("2nd floor apartment", 2),
         ("ground floor flat", 0),
+        ("duplex sur deux niveaux (2e et 3e étage, sans ascenseur)", 2),  # lower level, like Avito's form
+        ("au 1er/2ème étage", 1),
     ],
 )
 def test_extract_floor_positives(text, floor):

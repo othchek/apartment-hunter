@@ -45,7 +45,9 @@ _ORDINALS_DARIJA = {"lowl": 1, "lewel": 1, "loul": 1, "lwl": 1, "tani": 2, "tani
 _ETAGE = r"etage\b(?!s)"
 _FLOOR_PATTERNS: list[tuple[re.Pattern, object]] = [
     (re.compile(r"\brez[\s-]*de[\s-]*chaussee\b|\brdc\b|\bground floor\b|طابق ارضي|الطابق الارضي|\btab[ie]?9 l?ardi\b"), 0),
-    (re.compile(rf"(?<![\d+])(?<!de )(?<!sur )(\d{{1,2}})\s*(?:er|ere|eme|em|e|°)?\s*{_ETAGE}"), int),
+    # "2e et 3e étage" (a duplex) -> the lower level, as Avito's own form records it
+    (re.compile(rf"(?<![\d+])(?<!de )(?<!sur )(\d{{1,2}})\s*(?:er|ere|eme|em|e|°)?"
+                rf"(?:\s*(?:et|/|-|&)\s*\d{{1,2}}\s*(?:er|ere|eme|em|e|°)?)?\s*{_ETAGE}"), int),
     (re.compile(rf"\b({'|'.join(_ORDINALS_FR)})\s+{_ETAGE}"), _ORDINALS_FR),
     (re.compile(r"\betage\s*:?\s*(\d{1,2})\b(?!\s*(?:chambres?|ch\b|pieces?|m2|m²|salons?))"), int),
     (re.compile(r"\b(\d{1,2})(?:st|nd|rd|th) floor\b"), int),
