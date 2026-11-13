@@ -418,12 +418,18 @@ select { appearance: none; width: 150px; padding-right: 30px; cursor: pointer; }
 }
 .title:hover { color: var(--accent); }
 
-.facts { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1fr) minmax(0, 1.25fr); border: 1px solid var(--line-soft); border-radius: var(--r-sm); }
-.facts > div { padding: 8px 10px; min-width: 0; }
-.facts > div + div { border-left: 1px solid var(--line-soft); }
+/* spec box: 4 cells in a row on roomy cards, 2×2 on narrow ones; the 1px gap over a line-coloured
+   background draws the dividers for either layout */
+.body { container-type: inline-size; }
+.facts {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; overflow: hidden;
+  background: var(--line-soft); border: 1px solid var(--line-soft); border-radius: var(--r-sm);
+}
+.facts > div { padding: 8px 8px; min-width: 0; background: var(--surface); }
+@container (max-width: 270px) { .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .facts dt { font-size: 11.5px; color: var(--muted); }
 .facts dd { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.facts .unknown dd { color: var(--muted); font-weight: 500; white-space: normal; line-height: 1.3; }
+.facts .unknown dd { color: var(--muted); font-weight: 500; white-space: normal; line-height: 1.3; font-size: 13px; }
 .facts > div[title] { cursor: help; }
 
 .amenities { list-style: none; margin: -2px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }

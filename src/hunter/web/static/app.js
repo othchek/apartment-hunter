@@ -84,6 +84,14 @@
     for (const [lim, unit, div] of steps) if (s < lim) return rtf.format(-Math.floor(s / (div || 1)), unit);
     return "";
   }
+  // 0 → "Ground", 1 → "1st", 2 → "2nd", 3 → "3rd", 11 → "11th"; unknown → "—"
+  function floorLabel(n) {
+    if (n == null) return "—";
+    if (n === 0) return "Ground";
+    const teen = n % 100 >= 11 && n % 100 <= 13;
+    const suf = teen ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th");
+    return `${n}${suf}`;
+  }
   function priceParts(l) {
     const fromText = l.price_mad == null && l.price_hint_mad != null;
     const amount = fromText ? l.price_hint_mad : l.price_mad;
@@ -475,9 +483,11 @@
     } else if (l.rooms_hint != null) {
       fact("Beds", l.rooms_hint === 0 ? "Studio" : `≈ ${l.rooms_hint}`, { tip: "Estimated from the title" });
     } else fact("Beds", "?", { unknown: true, tip: "Room count not stated" });
-    fact("Surface", l.surface_m2 ? `${l.surface_m2} m²` : "—", { unknown: !l.surface_m2 });
-    fact("Furnished", l.furnished === true ? "Yes" : l.furnished === false ? "No" : "Not stated",
-      { unknown: l.furnished == null });
+    fact("Surface", l.surface_m2 ? `${l.surface_m2} m²` : "—", { unknown: !l.surface_m2, tip: l.surface_m2 ? "" : "Not stated in the ad" });
+    fact("Floor", floorLabel(l.floor), {
+      unknown: l.floor == null, tip: l.floor === 0 ? "Ground floor (rez-de-chaussée)" : l.floor == null ? "Not stated in the ad" : "" });
+    fact("Furnished", l.furnished === true ? "Yes" : l.furnished === false ? "No" : "—",
+      { unknown: l.furnished == null, tip: l.furnished == null ? "Not stated in the ad" : "" });
 
     // amenities the source ticked (Avito only), as quiet labels under the spec box
     const amen = $(".amenities", el);
