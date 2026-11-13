@@ -8,6 +8,8 @@ Avito is a Next.js site: every page embeds its data as JSON in
   `componentProps.ads.ads` for the listing hrefs. Surface is not in the search
   data, so it is taken from the title/description ("78 m²") when present.
 - Detail page: `props.pageProps.componentProps.adInfo.ad` (adds habitable_size).
+- Dates: `listTime` is reset whenever the advertiser bumps an ad, so it becomes
+  `refreshed_at`; `posted_at` is estimated from the listId (see `_ID_ANCHORS`).
 """
 from __future__ import annotations
 
@@ -16,13 +18,13 @@ import random
 import re
 import time
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urljoin
 
 import httpx
 
 from ..config import Area
-from ..models import RawListing, ScrapeResult
+from ..models import AMENITIES, RawListing, ScrapeResult
 from .text import extract_furnished, extract_surface
 
 BASE = "https://www.avito.ma/"
@@ -81,6 +83,78 @@ def _furnished(extra: list[dict] | None, title: str | None = None, description: 
     return extract_furnished(" ".join(t for t in (title, description) if t))
 
 
+# listId -> date it was assigned. Avito ids grow steadily (~6.5k ads/day across Morocco), while
+# `listTime` is reset by every bump, so the id is the only trace of the real posting date.
+# Derived on 2026-11-13 from (listId, listTime) pairs: 379 Avito rows in the local DB plus the
+# seller's-other-ads blocks on the detail fixtures (which reach back to June 2026). For each day
+# we took the HIGHEST id whose listTime fell on that day: an ad can't be listed before it is
+# posted, so the day's top id is a genuine new posting, whereas bumped ads only pull ids down.
+# Slopes between anchors are 6.3k–7.0k ids/day. Refresh this table if estimates drift (e.g. new
+# ads showing up as "reposted"): rerun the same query on a recent DB and append anchors.
+_ID_ANCHORS: tuple[tuple[datetime, int], ...] = tuple(
+    (datetime.fromisoformat(d + "T12:00"), i)
+    for d, i in (
+        ("2026-06-21", 58_111_730),
+        ("2026-07-03", 58_189_889),
+        ("2026-07-23", 58_318_663),
+        ("2026-08-22", 58_512_821),
+        ("2026-09-08", 58_620_132),
+        ("2026-09-26", 58_745_630),
+        ("2026-10-09", 58_832_893),
+        ("2026-10-25", 58_943_337),
+        ("2026-11-06", 59_023_423),
+        ("2026-11-12", 59_062_294),
+    )
+)
+# listTime this close to the id estimate is a first posting: keep it, it's exact.
+_ESTIMATE_NOISE = timedelta(days=3)
+
+
+def _ids_per_day(a: tuple[datetime, int], b: tuple[datetime, int]) -> float:
+    return (b[1] - a[1]) / ((b[0] - a[0]).total_seconds() / 86400)
+
+
+def estimate_posted_at(list_id: int) -> datetime:
+    """Approximate posting date of an Avito ad from its listId (linear between anchors).
+
+    Before the oldest anchor / after the newest one, extrapolates at the nearest segment's
+    rate, so very old ids get a rough (but clearly old) date.
+    """
+    a = _ID_ANCHORS
+    if list_id <= a[1][1]:
+        lo, hi = a[0], a[1]
+    elif list_id >= a[-2][1]:
+        lo, hi = a[-2], a[-1]
+    else:
+        lo, hi = next((x, y) for x, y in zip(a, a[1:]) if x[1] <= list_id <= y[1])
+    return lo[0] + timedelta(days=(list_id - lo[1]) / _ids_per_day(lo, hi))
+
+
+def posting_dates(list_id: str, list_time: datetime | None) -> tuple[datetime | None, datetime | None]:
+    """(posted_at, refreshed_at) for an Avito ad: refreshed_at is listTime as given; posted_at is
+    listTime unless the id says the ad is clearly older (a bump), then the id estimate.
+    Never later than listTime, never in the future."""
+    try:
+        est = estimate_posted_at(int(list_id))
+    except ValueError:
+        return list_time, list_time
+    if list_time is None:
+        return min(est, datetime.now()), None
+    if list_time - est <= _ESTIMATE_NOISE:
+        return list_time, list_time
+    return est, list_time
+
+
+def _amenities(extra: list[dict] | None) -> list[str]:
+    """Amenity ids Avito marks as present, in `AMENITIES` order ("furnished" has its own field)."""
+    on = {
+        p.get("id", p.get("key"))
+        for p in extra or []
+        if p.get("booleanValue", p.get("value")) in (True, "1", 1, "true")
+    }
+    return [a for a in AMENITIES if a in on]
+
+
 def parse_search_page(html: str, area: str) -> tuple[list[RawListing], str | None]:
     cp = _next_data(html)["props"]["pageProps"]["componentProps"]
     hrefs = {a["listId"]: a.get("href") for a in (cp.get("ads") or {}).get("ads") or []}
@@ -101,6 +175,7 @@ def parse_search_page(html: str, area: str) -> tuple[list[RawListing], str | Non
             photos = [media["defaultImage"]["paths"]["standard"]]
         loc = d.get("location") or {}
         cat = (d.get("category") or {}).get("name")
+        posted, refreshed = posting_dates(list_id, _local_naive(d.get("listTime")))
         typ = (d.get("type") or {}).get("name")
         out.append(
             RawListing(
@@ -118,7 +193,9 @@ def parse_search_page(html: str, area: str) -> tuple[list[RawListing], str | Non
                 furnished=_furnished(params.get("extra"), title, description),
                 property_type=", ".join(x for x in (cat, typ) if x) or None,
                 photos=photos,
-                posted_at=_local_naive(d.get("listTime")),
+                posted_at=posted,
+                refreshed_at=refreshed,
+                amenities=_amenities(params.get("extra")),
             )
         )
     m = _NEXT_LINK.search(html)
@@ -139,6 +216,7 @@ def parse_detail_page(html: str, base: RawListing) -> RawListing:
         title, description
     )
     bedrooms = _int(_param(params.get("secondary"), "rooms"))
+    posted, refreshed = posting_dates(base.source_id, _local_naive(ad.get("listTime")))
     return replace(
         base,
         title=title,
@@ -152,7 +230,9 @@ def parse_detail_page(html: str, base: RawListing) -> RawListing:
             f if (f := _furnished(params.get("extra"), title, description)) is not None else base.furnished
         ),
         photos=photos or base.photos,
-        posted_at=_local_naive(ad.get("listTime")) or base.posted_at,
+        posted_at=posted or base.posted_at,
+        refreshed_at=refreshed or base.refreshed_at,
+        amenities=_amenities(params.get("extra")) or base.amenities,
     )
 
 
