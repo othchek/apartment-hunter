@@ -139,7 +139,9 @@ class Scheduler:
                     continue
                 if s not in self._queue and s != self.running:
                     self._queue.append(s)
-        self._wake.set()
+            queued = bool(self._queue)
+        if queued:  # only wake the loop when there is work — an unconditional set() made it spin
+            self._wake.set()
 
     def drain(self) -> None:
         """Run everything queued, one by one, in the calling thread."""
@@ -168,13 +170,15 @@ class Scheduler:
 
     def _loop(self) -> None:
         while not self._stop.is_set():
+            # clear BEFORE looking at the queue: a run_now() that lands while we drain is
+            # either drained in this pass or leaves the event set for the next one
+            self._wake.clear()
             try:
                 self.trigger(self.due(datetime.now()))
                 self.drain()
             except Exception:
                 log.exception("scheduler loop error")
             self._wake.wait(self.tick_seconds)
-            self._wake.clear()
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._loop, name="hunter-scheduler", daemon=True)

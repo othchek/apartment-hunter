@@ -201,3 +201,33 @@ def test_kenitra_area_configured():
     assert k.scope == "city" and k.city == "Kénitra"
     assert "kenitra" in k.aliases and "القنيطرة" in k.aliases
     assert config.AREAS["sala-al-jadida"].scope == "district"
+
+
+def test_idle_scheduler_loop_sleeps_between_ticks(tmp_path):
+    """Regression: trigger() set the wake event even with nothing queued, so the loop's
+    wait(tick) returned at once and the scheduler thread spun at 100% CPU."""
+    import time
+    s = pipeline.Scheduler(db_path=tmp_path / "db", intervals={"avito": timedelta(hours=3)},
+                           facebook_ready=lambda: True, runner=lambda conn, src: None, tick_seconds=60)
+    s.last_started["avito"] = datetime.now()  # nothing due
+    checks = []
+    real_due = s.due
+    s.due = lambda now: checks.append(now) or real_due(now)
+    s.start()
+    time.sleep(0.5)
+    s.stop()
+    assert len(checks) <= 2
+
+
+def test_manual_trigger_still_wakes_a_sleeping_loop(tmp_path):
+    import threading
+    import time
+    done = threading.Event()
+    s = pipeline.Scheduler(db_path=tmp_path / "db", intervals={"avito": timedelta(hours=3)},
+                           facebook_ready=lambda: True, runner=lambda conn, src: done.set(), tick_seconds=60)
+    s.last_started["avito"] = datetime.now()
+    s.start()
+    time.sleep(0.2)  # loop is now asleep in wait(60)
+    s.run_now(["avito"])
+    assert done.wait(2)
+    s.stop()
