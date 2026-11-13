@@ -106,7 +106,7 @@ h1, h2, h3, h4, p { margin: 0; }
   transition: background .15s, color .15s;
 }
 .area-switch button:hover { color: #fff; }
-.area-switch button[aria-checked="true"] { background: #fff; color: #0e0e0e; font-weight: 500; }
+.area-switch button[aria-checked="true"] { background: #fff; color: #0e0e0e; }
 
 .side-group { display: flex; flex-direction: column; gap: 2px; }
 .group-title { font-size: 12.5px; font-weight: 500; color: var(--rail-mute); padding: 0 12px 8px; }
@@ -117,8 +117,9 @@ h1, h2, h3, h4, p { margin: 0; }
 .nav-row, .hidden-list button {
   width: 100%; display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 12px;
   border: 0; border-radius: 16px; background: transparent; color: var(--rail-ink); cursor: pointer; text-align: left;
-  font-size: 15px; transition: background .12s, color .12s;
+  font-size: 15px; transition: background .25s var(--ease), color .25s var(--ease), transform .12s var(--ease);
 }
+.nav-row:active:not(:disabled), .hidden-list button:active:not(:disabled) { transform: scale(.98); }
 .hidden-list button { height: 38px; border-radius: 12px; font-size: 14px; }
 .nav-row > span:not(.n), .hidden-list .lbl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nav-row .i { width: 20px; height: 20px; stroke-width: 1.5; }
@@ -272,14 +273,28 @@ select:focus { outline: 0; box-shadow: inset 0 0 0 1.5px var(--ink); }
   color: var(--muted); font-size: 14.5px; cursor: pointer; white-space: nowrap; transition: background .15s, color .15s;
 }
 .segmented button:hover { color: var(--ink); }
-.segmented button[aria-checked="true"] { background: var(--ink); color: var(--on-ink); font-weight: 500; }
+.segmented button[aria-checked="true"] { background: var(--ink); color: var(--on-ink); }
+
+/* sliding thumb (added by app.js): the checked button goes transparent and the thumb, which glides
+   between options, paints the highlight underneath it */
+.has-thumb { position: relative; isolation: isolate; }
+.has-thumb > button { position: relative; z-index: 1; font-weight: 500; transition: color .3s var(--ease); }
+.has-thumb > button[aria-checked="true"] { background: transparent; }
+.thumb {
+  position: absolute; z-index: 0; top: 4px; bottom: 4px; left: 0; width: 0; border-radius: 999px;
+  background: var(--ink); pointer-events: none; opacity: 0;
+  transition: transform .42s cubic-bezier(.3, 1.25, .45, 1), width .42s cubic-bezier(.3, 1.25, .45, 1), opacity .2s;
+}
+.area-switch .thumb { background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); }
+.has-thumb > button:active { transform: scale(.96); }
 
 .pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .pill {
   display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 16px; border: 0; border-radius: 999px;
   background: var(--panel); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line); font-size: 14px; cursor: pointer;
-  white-space: nowrap; transition: background .12s, color .12s, box-shadow .12s;
+  white-space: nowrap; transition: background .25s var(--ease), color .25s var(--ease), box-shadow .25s var(--ease), transform .12s var(--ease);
 }
+.pill:active { transform: scale(.95); }
 .pill:hover { box-shadow: inset 0 0 0 1px var(--faint); }
 .pill[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); box-shadow: none; }
 .reset { height: 46px; margin-left: auto; }

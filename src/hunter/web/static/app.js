@@ -809,7 +809,34 @@
   scrim.addEventListener("click", closeDrawer);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeMenu(); closeDrawer(); hideTip(); } });
 
+  // ------------------------------------------------------------------ sliding toggles
+  // Segmented controls (area switch, bedrooms, furnished) get one "thumb" that glides to the
+  // checked option instead of the highlight jumping. Pure presentation: it watches aria-checked.
+  function initThumbs() {
+    for (const group of $$(".segmented, .area-switch")) {
+      const thumb = document.createElement("span");
+      thumb.className = "thumb";
+      thumb.setAttribute("aria-hidden", "true");
+      group.prepend(thumb);
+      group.classList.add("has-thumb");
+      const place = (animate) => {
+        const on = group.querySelector('[aria-checked="true"]');
+        if (!on || !on.offsetWidth) { thumb.style.opacity = "0"; return; }
+        if (!animate) thumb.style.transition = "none";
+        thumb.style.opacity = "1";
+        thumb.style.width = `${on.offsetWidth}px`;
+        thumb.style.transform = `translateX(${on.offsetLeft}px)`;
+        if (!animate) { void thumb.offsetWidth; thumb.style.transition = ""; }
+      };
+      place(false);
+      new MutationObserver(() => place(true))
+        .observe(group, { subtree: true, attributes: true, attributeFilter: ["aria-checked"] });
+      new ResizeObserver(() => place(false)).observe(group);  // drawer/filters opening, fonts loading, resizes
+    }
+  }
+
   // ------------------------------------------------------------------ boot
+  initThumbs();
   readUrl();
   syncArea();
   syncForm();
