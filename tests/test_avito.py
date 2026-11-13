@@ -298,3 +298,47 @@ def test_amenities_ignores_unknown_and_false():
     ]
     assert _amenities(extra) == ["elevator", "terrace"]
     assert _amenities(None) == []
+
+
+# ---------------------------------------------------------------- floor
+
+
+def test_search_page_floor_kenitra():
+    from collections import Counter
+
+    listings, _ = parse_search_page((FIX / "search_kenitra.html").read_text(), "kenitra")
+    c = Counter(l.floor for l in listings)
+    # 34/35 from Avito's "Étage" param (0 = "Rez de chaussée"); the one without it says nothing in text
+    assert {k: v for k, v in c.items() if k is not None} == {0: 1, 1: 12, 2: 5, 3: 6, 4: 4, 5: 2, 6: 2, 8: 2}
+
+
+def test_search_page_floor_sala():
+    from collections import Counter
+
+    listings, _ = parse_search_page(SEARCH, "sala-al-jadida")
+    c = Counter(l.floor for l in listings)
+    assert {k: c[k] for k in (0, 1, 2, 3, 4, 5)} == {0: 4, 1: 9, 2: 9, 3: 6, 4: 4, 5: 1}
+
+
+def test_detail_page_floor_and_ground_floor_is_zero():
+    base = RawListing(source="avito", source_id="1", area="a", url="u", title="t", floor=7)
+    assert parse_detail_page(DETAIL_A, base).floor == 2
+    assert parse_detail_page(DETAIL_B, base).floor == 0  # "0" = rez-de-chaussée, not "unknown"
+
+
+def test_detail_page_without_floor_keeps_search_value():
+    base = RawListing(source="avito", source_id="1", area="a", url="u", title="t", floor=3)
+    html = DETAIL_A.replace('"key": "floor"', '"key": "nofloor"').replace('"key":"floor"', '"key":"nofloor"')
+    assert parse_detail_page(html, base).floor == 3
+
+
+def test_floor_falls_back_to_text_when_param_missing():
+    listings, _ = parse_search_page(SEARCH.replace('"id":"floor"', '"id":"nofloor"'), "sala-al-jadida")
+    by_id = {l.source_id: l.floor for l in listings}
+    assert by_id["58468218"] == 2  # "Situé au 2ᵉ étage"
+    assert by_id["59047553"] == 2  # "au deuxième étage"
+    assert by_id["59044061"] == 1  # "premier étage"
+    assert by_id["59030651"] == 3  # "au 3e étage"
+    assert by_id["59035476"] == 1  # "au 1er étage ... en R+5": the building height is not the floor
+    k, _ = parse_search_page((FIX / "search_kenitra.html").read_text().replace('"id": "floor"', '"id": "nofloor"'), "kenitra")
+    assert {l.source_id: l.floor for l in k}["58281886"] == 0  # "au rez-de-chaussée"

@@ -396,3 +396,15 @@ def test_each_scrape_gets_its_own_browser(monkeypatch, tmp_path):
     s.scrape(AREAS["kenitra"])
     assert log.count("pw.start") == 2 and log.count("pw.stop") == 2
     assert log[-1] == "pw.stop"
+
+
+def test_facebook_floor_comes_from_text():
+    from hunter.scrapers.facebook import _with_text_hints
+
+    l = RawListing(source="facebook", source_id="1", area="sala-al-jadida", url="u",
+                   title="Appartement à louer", description="Bel appart au 3ème étage, ascenseur")
+    assert _with_text_hints(l).floor == 3
+    rdc = RawListing(source="facebook", source_id="2", area="sala-al-jadida", url="u", title="Appartement RDC")
+    assert _with_text_hints(rdc).floor == 0
+    tall = RawListing(source="facebook", source_id="3", area="sala-al-jadida", url="u", title="immeuble R+4")
+    assert _with_text_hints(tall).floor is None

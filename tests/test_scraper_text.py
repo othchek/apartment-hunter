@@ -63,3 +63,63 @@ def test_extract_neighbourhood(text, expected):
 )
 def test_extract_furnished_negations_and_spellings(text, expected):
     assert extract_furnished(text) == expected
+
+
+# ---------------------------------------------------------------- floor (0 = ground floor)
+
+from hunter.scrapers.text import extract_floor
+
+
+@pytest.mark.parametrize(
+    "text, floor",
+    [
+        ("Appartement au 2ème étage avec ascenseur", 2),
+        ("appart 2e étage", 2),
+        ("situé au 3 étage", 3),
+        ("Bel appartement 1er étage", 1),
+        ("au 1ere etage", 1),
+        ("situé au 4eme etage", 4),
+        ("au premier étage", 1),
+        ("deuxième étage, vue dégagée", 2),
+        ("troisieme etage", 3),
+        ("au cinquième étage", 5),
+        ("Appartement au rez-de-chaussée", 0),
+        ("rez de chaussée avec jardin", 0),
+        ("Appartement RDC 2 chambres", 0),
+        ("étage: 3", 3),
+        ("Étage 2", 2),
+        ("شقة في الطابق الثاني", 2),
+        ("الطابق 2", 2),
+        ("الطابق ٣", 3),
+        ("شقة طابق أرضي", 0),
+        ("في الطابق الأرضي", 0),
+        ("l'appart f tabe9 tani", 2),
+        ("f tabe9 lowl", 1),
+        ("2nd floor apartment", 2),
+        ("ground floor flat", 0),
+    ],
+)
+def test_extract_floor_positives(text, floor):
+    assert extract_floor(text) == floor
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "immeuble de 5 étages",
+        "Résidence R+4 sécurisée",
+        "bâtiment 4 étages avec ascenseur",
+        "étage",
+        "duplex 2 étages",
+        "villa sur 3 étages",
+        "Appartement 2 chambres 80 m²",
+        "",
+        None,
+    ],
+)
+def test_extract_floor_negatives(text):
+    assert extract_floor(text) is None
+
+
+def test_ground_floor_is_zero_not_none():
+    assert extract_floor("RDC") == 0 and extract_floor("RDC") is not None

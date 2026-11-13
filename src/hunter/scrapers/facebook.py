@@ -171,6 +171,7 @@ def _with_text_hints(l: RawListing) -> RawListing:
         bedrooms=l.bedrooms if l.bedrooms is not None else text.extract_bedrooms(blob),
         rooms_pieces=l.rooms_pieces if l.rooms_pieces is not None else text.extract_pieces(blob),
         furnished=l.furnished if l.furnished is not None else text.extract_furnished(blob),
+        floor=l.floor if l.floor is not None else text.extract_floor(blob),
         neighbourhood=l.neighbourhood or text.extract_neighbourhood(blob),
     )
 
