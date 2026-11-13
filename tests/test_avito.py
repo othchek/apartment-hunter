@@ -39,7 +39,8 @@ def test_parse_search_page_extracts_listings():
     assert a.bedrooms == 2
     assert a.city == "Salé" and a.neighbourhood == "Sala El Jadida"
     assert a.surface_m2 == 78  # from "78 m²" in the title
-    assert a.posted_at == _local("2026-11-11T11:57:07Z")
+    assert a.refreshed_at == _local("2026-11-11T11:57:07Z")  # listTime: last bump
+    assert a.posted_at < datetime(2026, 9, 1)  # id 58468218 dates from mid-August
     assert a.photos[0] == "https://content.avito.ma/classifieds/images/10153644696?t=images"
     assert a.description.startswith("Appartement à louer à Salé.")
     assert a.url.endswith("_58468218.htm")
@@ -171,3 +172,129 @@ def test_parse_kenitra_search_page():
     assert all(l.city == "Kénitra" and l.area == "kenitra" for l in listings)
     assert sum(1 for l in listings if l.neighbourhood) > 20  # Centre, Maamora, Mimosas...
     assert next_url == "https://www.avito.ma/fr/kenitra/appartements-%C3%A0_louer?o=2"
+
+
+# ---------------------------------------------------------------- real posting date
+# Avito's listTime is reset when an ad is bumped; the listId is assigned once and grows steadily.
+
+from datetime import timedelta
+
+from hunter import storage
+from hunter.models import AMENITIES
+from hunter.scrapers.avito import estimate_posted_at, posting_dates
+
+
+def test_estimate_is_monotonic_and_matches_anchors():
+    from hunter.scrapers.avito import _ID_ANCHORS
+
+    for day, list_id in _ID_ANCHORS:
+        assert estimate_posted_at(list_id).date() == day.date()
+    ids = [40_000_000, 56_000_000, 58_111_730, 58_500_000, 58_900_000, 59_062_294]
+    dates = [estimate_posted_at(i) for i in ids]
+    assert dates == sorted(dates)
+    assert estimate_posted_at(58_183_186).date() == datetime(2026, 7, 2).date()  # between June/July anchors
+
+
+def test_estimate_extrapolates_past_newest_anchor_without_going_wild():
+    from hunter.scrapers.avito import _ID_ANCHORS
+
+    last_day, last_id = _ID_ANCHORS[-1]
+    e = estimate_posted_at(last_id + 66_000)  # ~10 days of ads at the recent rate
+    assert last_day + timedelta(days=8) < e < last_day + timedelta(days=12)
+
+
+def test_bumped_ad_keeps_original_date_and_listtime_becomes_refreshed_at():
+    bumped = datetime(2026, 11, 11, 14, 50)
+    posted, refreshed = posting_dates("58183186", bumped)  # posted ~July 2026, bumped in November
+    assert refreshed == bumped
+    assert posted == estimate_posted_at(58183186)
+    assert bumped - posted > timedelta(days=100)
+
+
+def test_fresh_ad_keeps_exact_listtime():
+    t = datetime(2026, 11, 11, 11, 10, 23)
+    assert posting_dates("59052514", t) == (t, t)
+    # within the estimator's noise (a couple of days): listTime is exact, keep it
+    t2 = datetime(2026, 11, 6, 11, 43)
+    assert posting_dates("59018502", t2) == (t2, t2)
+
+
+def test_id_newer_than_every_anchor_never_goes_past_listtime_or_now():
+    t = datetime(2026, 11, 11, 9, 0)
+    assert posting_dates("99999999", t) == (t, t)
+    posted, refreshed = posting_dates("99999999", None)
+    assert refreshed is None and posted <= datetime.now()
+    assert posting_dates("not-a-number", t) == (t, t)
+
+
+def test_search_page_separates_posted_and_refreshed():
+    listings, _ = parse_search_page(SEARCH, "sala-al-jadida")
+    old = next(l for l in listings if l.source_id == "58183186")
+    assert old.posted_at < datetime(2026, 7, 10) and old.refreshed_at > datetime(2026, 11, 1)
+    fresh = max(listings, key=lambda l: int(l.source_id))
+    assert fresh.posted_at == fresh.refreshed_at
+    assert all(l.posted_at <= l.refreshed_at for l in listings)
+
+
+def test_kenitra_bumped_ads_are_flagged_reposted_once_stored(tmp_path):
+    listings, _ = parse_search_page((FIX / "search_kenitra.html").read_text(), "kenitra")
+    conn = storage.connect(tmp_path / "h.db")
+    storage.upsert_listings(conn, listings, datetime(2026, 11, 11, 18, 0))
+    rows = {r.source_id: r for r in storage.all_rows(conn)}
+    assert rows["43673195"].reposted  # id from years ago, listTime 2026-11-10
+    assert not rows[max(rows, key=int)].reposted  # the newest id was really posted at its listTime
+
+
+def test_detail_page_does_not_overwrite_estimate_with_bumped_listtime():
+    est = estimate_posted_at(58468218)
+    base = RawListing(source="avito", source_id="58468218", area="sala-al-jadida", url="u", title="t", posted_at=est)
+    l = parse_detail_page(DETAIL_A, base)
+    assert l.refreshed_at == _local("2026-11-11T11:57:07Z")
+    # 58468218 is ~mid-August 2026 by id but listed 2026-11-11: a bumped ad
+    assert l.posted_at == est
+
+
+# ---------------------------------------------------------------- amenities
+
+
+def _amenity_counts(listings):
+    return {a: sum(a in l.amenities for l in listings) for a in AMENITIES}
+
+
+def test_search_page_amenities_kenitra():
+    listings, _ = parse_search_page((FIX / "search_kenitra.html").read_text(), "kenitra")
+    assert _amenity_counts(listings) == {
+        "parking": 27, "elevator": 30, "airconditioner": 23, "heater": 15, "balcony": 20,
+        "terrace": 9, "security": 26, "janitor": 24, "furnished_kitchen": 28,
+    }
+    for l in listings:
+        assert l.amenities == [a for a in AMENITIES if a in l.amenities]  # AMENITIES order, no dupes
+        assert "furnished" not in l.amenities
+
+
+def test_search_page_amenities_sala():
+    listings, _ = parse_search_page(SEARCH, "sala-al-jadida")
+    assert _amenity_counts(listings) == {
+        "parking": 20, "elevator": 20, "airconditioner": 14, "heater": 1, "balcony": 19,
+        "terrace": 9, "security": 20, "janitor": 17, "furnished_kitchen": 16,
+    }
+
+
+def test_detail_page_amenities_and_empty_keeps_base():
+    base = RawListing(source="avito", source_id="1", area="a", url="u", title="t", amenities=["parking"])
+    assert parse_detail_page(DETAIL_A, base).amenities == ["parking", "elevator", "airconditioner", "balcony", "terrace"]
+    assert parse_detail_page(DETAIL_B, base).amenities == ["parking"]  # detail page lists none
+
+
+def test_amenities_ignores_unknown_and_false():
+    from hunter.scrapers.avito import _amenities
+
+    extra = [
+        {"id": "terrace", "booleanValue": True},
+        {"id": "pool", "booleanValue": True},
+        {"id": "parking", "booleanValue": False},
+        {"key": "elevator", "value": "1"},
+        {"id": "furnished", "booleanValue": True},
+    ]
+    assert _amenities(extra) == ["elevator", "terrace"]
+    assert _amenities(None) == []
