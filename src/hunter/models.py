@@ -48,6 +48,7 @@ class RawListing:
     rooms_pieces: int | None = None
     bedrooms: int | None = None
     surface_m2: int | None = None
+    floor: int | None = None  # storey: 0 = ground floor (RDC), 1 = first floor, ...
     furnished: bool | None = None
     property_type: str | None = None
     photos: list[str] = field(default_factory=list)

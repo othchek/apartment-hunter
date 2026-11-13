@@ -421,3 +421,15 @@ def test_reposted_listing_is_not_new_and_exposes_amenities(tmp_path):
     assert f["reposted"] is False and f["is_new"] is True and f["amenities"] == []
     # newest real posting first: the bump does not lift the old ad to the top
     assert [l["title"] for l in TestClient(create_app(path)).get("/api/listings").json()["listings"]][0] == f["title"]
+
+
+def test_payload_has_floor(tmp_path):
+    path = tmp_path / "h.db"
+    conn = storage.connect(path)
+    l = raw("fl", "Appartement 2 chambres", 4000, bedrooms=2)
+    l.floor = 0
+    (i,) = storage.upsert_listings(conn, [l], NOW)
+    storage.set_classification(conn, i, Classification("rental_monthly", ["ok"]))
+    conn.close()
+    (got,) = TestClient(create_app(path)).get("/api/listings").json()["listings"]
+    assert got["floor"] == 0

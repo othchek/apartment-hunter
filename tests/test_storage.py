@@ -191,3 +191,11 @@ def test_reposted_when_refreshed_well_after_posting():
     assert ListingRow(**base, posted_at=T0, refreshed_at=T0 + timedelta(days=30)).reposted
     assert not ListingRow(**base, posted_at=T0, refreshed_at=T0 + timedelta(days=1)).reposted
     assert not ListingRow(**base, posted_at=T0).reposted
+
+
+def test_floor_round_trip_and_not_wiped(tmp_path):
+    conn = storage.connect(tmp_path / "db.sqlite")
+    storage.upsert_listings(conn, [L("a", floor=3), L("g", floor=0)], T0)
+    storage.upsert_listings(conn, [L("a"), L("g")], T0 + timedelta(hours=1))  # search page without floor
+    rows = {r.source_id: r for r in storage.all_rows(conn)}
+    assert rows["a"].floor == 3 and rows["g"].floor == 0  # 0 = ground floor, must not read as "unknown"

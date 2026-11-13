@@ -71,6 +71,7 @@ def listing_json(r: ListingRow, now: datetime) -> dict[str, Any]:
         "rooms_pieces": r.rooms_pieces,
         "bedrooms": r.bedrooms,
         "surface_m2": r.surface_m2,
+        "floor": r.floor,
         "furnished": r.furnished,
         "furnished_known": r.furnished is not None,
         "neighbourhood": r.neighbourhood,

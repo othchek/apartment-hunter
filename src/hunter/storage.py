@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS listings (
     rooms_pieces INTEGER,
     bedrooms INTEGER,
     surface_m2 INTEGER,
+    floor INTEGER,
     furnished INTEGER,
     property_type TEXT,
     photos TEXT NOT NULL DEFAULT '[]',
@@ -93,7 +94,7 @@ def connect(path: str | Path) -> sqlite3.Connection:
 
 # Columns added after the first release: (name, SQL type). Old databases get them on connect.
 _ADDED_COLUMNS = [("user_status", "TEXT"), ("note", "TEXT"), ("prev_price", "INTEGER"), ("price_changed_at", "TEXT"),
-                  ("refreshed_at", "TEXT"), ("amenities", "TEXT NOT NULL DEFAULT '[]'")]
+                  ("refreshed_at", "TEXT"), ("amenities", "TEXT NOT NULL DEFAULT '[]'"), ("floor", "INTEGER")]
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
