@@ -25,7 +25,7 @@ import httpx
 
 from ..config import Area
 from ..models import AMENITIES, RawListing, ScrapeResult
-from .text import extract_furnished, extract_surface
+from .text import extract_floor, extract_furnished, extract_surface
 
 BASE = "https://www.avito.ma/"
 USER_AGENT = (
@@ -73,6 +73,12 @@ def _param(params: list[dict] | None, key: str):
                 if k in p:
                     return p[k]
     return None
+
+
+def _floor(params: list[dict] | None, *texts: str | None) -> int | None:
+    """Avito's "Étage" param ("0" = rez-de-chaussée); else what the text says."""
+    v = _int(_param(params, "floor"))
+    return v if v is not None else extract_floor(" ".join(t for t in texts if t))
 
 
 def _furnished(extra: list[dict] | None, title: str | None = None, description: str | None = None) -> bool | None:
@@ -189,6 +195,7 @@ def parse_search_page(html: str, area: str) -> tuple[list[RawListing], str | Non
                 city=(loc.get("city") or {}).get("name"),
                 neighbourhood=(loc.get("area") or {}).get("name"),
                 bedrooms=_int(_param(params.get("secondary"), "rooms")),
+                floor=_floor(params.get("secondary"), title, description),
                 surface_m2=_surface_from_text(title, description),
                 furnished=_furnished(params.get("extra"), title, description),
                 property_type=", ".join(x for x in (cat, typ) if x) or None,
@@ -217,6 +224,9 @@ def parse_detail_page(html: str, base: RawListing) -> RawListing:
     )
     bedrooms = _int(_param(params.get("secondary"), "rooms"))
     posted, refreshed = posting_dates(base.source_id, _local_naive(ad.get("listTime")))
+    floor = _int(_param(params.get("secondary"), "floor"))
+    if floor is None:
+        floor = base.floor if base.floor is not None else extract_floor(f"{title} {description or ''}")
     return replace(
         base,
         title=title,
@@ -225,6 +235,7 @@ def parse_detail_page(html: str, base: RawListing) -> RawListing:
         city=(loc.get("city") or {}).get("name") or base.city,
         neighbourhood=(loc.get("area") or {}).get("name") or base.neighbourhood,
         bedrooms=bedrooms if bedrooms is not None else base.bedrooms,
+        floor=floor,
         surface_m2=surface,
         furnished=(
             f if (f := _furnished(params.get("extra"), title, description)) is not None else base.furnished
