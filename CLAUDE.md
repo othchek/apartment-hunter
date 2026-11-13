@@ -9,7 +9,7 @@ Scrapes Avito.ma + Facebook Marketplace for long-term apartment rentals (Sala Al
 
 - `uv sync` — install deps
 - `uv run pytest -q` — tests (must stay green; never hit the network in tests)
-- `uv run hunter ...` — CLI (once Task S3 exists)
+- `uv run hunter ...` — CLI
 
 ## Rules for workers
 
