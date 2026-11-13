@@ -37,6 +37,11 @@
   const NOT_FILTERS = ["show", "user_status", "area"];  // view state, not sidebar filters
   const MY_LABELS = { favourite: "Favourites", contacted: "Contacted" };
   const STATUS_LABELS = { favourite: "Favourite", contacted: "Contacted", not_interested: "Not interested" };
+  // models.AMENITIES, in that order
+  const AMENITY_LABELS = {
+    parking: "Parking", elevator: "Lift", airconditioner: "Air con", heater: "Heating", balcony: "Balcony",
+    terrace: "Terrace", security: "Security", janitor: "Concierge", furnished_kitchen: "Fitted kitchen",
+  };
 
   // ------------------------------------------------------------------ state
   const state = {};
@@ -433,6 +438,13 @@
     // badges
     const badges = $(".badges", el);
     if (l.is_new) badges.append(badge("New", "new"));
+    if (l.reposted && l.posted_at) {
+      const first = new Date(l.posted_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+      badges.append(badge("Reposted", "reposted", {
+        title: `First posted around ${first}`,
+        reasons: [`Bumped back to the top ${ago(l.refreshed_at)} — an old ad, not a new offer`],
+      }));
+    }
     if (l.hidden_kind) badges.append(badge(KIND_LABELS[l.hidden_kind] || l.hidden_kind, "cat", { title: `Why: ${CATEGORY_LABELS[l.effective_category]}`, reasons: l.reasons }));
     else if (l.effective_category === "unknown") badges.append(badge("Check", "check cat", { title: "Couldn't tell if this is a monthly rental", reasons: l.reasons }));
     if (l.override_category) badges.append(badge("Corrected", "override", { title: `You marked this as: ${CATEGORY_LABELS[l.override_category]}`, reasons: [] }));
@@ -466,6 +478,16 @@
     fact("Surface", l.surface_m2 ? `${l.surface_m2} m²` : "—", { unknown: !l.surface_m2 });
     fact("Furnished", l.furnished === true ? "Yes" : l.furnished === false ? "No" : "Not stated",
       { unknown: l.furnished == null });
+
+    // amenities the source ticked (Avito only), as quiet labels under the spec box
+    const amen = $(".amenities", el);
+    const shown = (l.amenities || []).filter((a) => AMENITY_LABELS[a]);
+    amen.hidden = !shown.length;
+    for (const a of shown) {
+      const li = document.createElement("li");
+      li.textContent = AMENITY_LABELS[a];
+      amen.append(li);
+    }
 
     // reasons visible inline on hidden views
     if (l.hidden_kind && l.reasons?.length) {
