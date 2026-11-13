@@ -84,10 +84,10 @@
     for (const [lim, unit, div] of steps) if (s < lim) return rtf.format(-Math.floor(s / (div || 1)), unit);
     return "";
   }
-  // 0 → "Ground", 1 → "1st", 2 → "2nd", 3 → "3rd", 11 → "11th"; unknown → "—"
+  // 0 → "0" (ground floor), 1 → "1st", 2 → "2nd", 3 → "3rd", 11 → "11th"; unknown → "—"
   function floorLabel(n) {
     if (n == null) return "—";
-    if (n === 0) return "Ground";
+    if (n === 0) return "0";
     const teen = n % 100 >= 11 && n % 100 <= 13;
     const suf = teen ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th");
     return `${n}${suf}`;
