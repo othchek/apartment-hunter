@@ -761,3 +761,157 @@ def test_low_field_price_but_real_rent_in_text_is_kept():
                             title="Appartement à louer", price_mad=35,
                             description="2 chambres, loyer 3500 dh par mois", city="Salé"))
     assert c.category == "rental_monthly"
+
+
+# --- Rabat (whole-city area, supervisor fix 8) ------------------------------------
+
+def RT(title, description=None, city="Rabat", hood=None, source="facebook", price=6000):
+    l = AT(title, description, city, hood, source, price)
+    l.area = "rabat"
+    return l
+
+
+@pytest.mark.parametrize(
+    "title,description,city,hood",
+    [
+        ("Appartement à louer Agdal", None, "Rabat", None),
+        ("Appartement à louer agdal", None, None, None),                   # district alone, no city field
+        ("شقة للكراء حي الرياض", None, None, None),
+        ("Appartement à louer Hay Riad", None, "Témara", None),           # district beats a wrong city field
+        ("Appartement à louer Souissi", None, None, None),
+        ("Appartement à louer Hay Nahda", None, None, None),
+        ("Appartement à louer Takaddoum", None, None, None),
+        ("Appartement meublé Diour Jamaa", None, None, None),
+        ("Appartement à louer Hay El Fath", None, None, None),
+        ("Appartement à louer Mabella", None, None, None),
+        ("Appartement à louer Les Orangers", None, None, None),
+        ("Appartement à louer Yacoub El Mansour", None, None, None),
+        ("Appartement à louer quartier Hassan", None, None, None),
+        ("Appartement à louer quartier de l'Océan", None, None, None),
+        ("Appartement à louer", None, "Rabat", None),                     # whole city: no district needed
+        ("Appartement à louer", None, None, None),                        # unknown location: keep
+        ("Appartement à louer", None, "Rabat", "Agdal"),
+        ("Appartement à louer à Rabat", None, "Salé", None),              # alias wins over city field
+        ("شقة للكراء بالرباط", None, None, None),
+        ("Appartement à louer Rabat centre", "À 10 min de Salé, proche tram", "Rabat", None),
+        ("Appartement à louer Agdal", "Accès rapide à l'autoroute de Casablanca", "Rabat", None),
+    ],
+)
+def test_rabat_in_area(title, description, city, hood):
+    c = classify(RT(title, description, city, hood))
+    assert c.category == "rental_monthly", c.reasons
+
+
+@pytest.mark.parametrize(
+    "title,description,city,where",
+    [
+        ("Appartement à louer", None, "Témara", "Temara"),
+        ("Appartement à louer Témara", None, "Rabat", "Temara"),
+        ("Appartement à louer Sala Al Jadida", None, "Rabat", "Salé"),
+        ("Appartement à louer Tabriquet", None, None, "Tabriquet"),
+        ("Appartement à louer Hay Karima", None, None, "Hay Karima"),
+        ("شقة للكراء بطانة", None, None, "Bettana"),
+        ("Appartement à louer", None, "Salé", "Salé"),
+        ("Appartement à louer Harhoura", None, "Rabat", "Harhoura"),
+        ("Appartement à louer Ain Atiq", None, None, "Ain Atiq"),
+        ("Appartement à louer Ain Aouda", None, "Rabat", "Ain Aouda"),
+        ("Appartement à louer Bouknadel", None, None, "Bouknadel"),
+        ("Appartement à louer Skhirat", None, None, "Skhirat"),
+        ("Appartement à louer Kénitra", None, "Rabat", "Kénitra"),
+    ],
+)
+def test_rabat_out_of_area(title, description, city, where):
+    c = classify(RT(title, description, city))
+    assert c.category == "out_of_area", c.reasons
+    assert where in c.reasons[0] and "outside Rabat city" in c.reasons[0], c.reasons
+
+
+def test_rabat_sala_reason_names_the_sale_district():
+    c = classify(RT("Appartement à louer Sala Al Jadida", None, "Rabat"))
+    assert c.reasons[0] == "Located in Salé (Sala Al Jadida), outside Rabat city", c.reasons
+
+
+# Trap: proximity to Rabat is not a location in Rabat
+@pytest.mark.parametrize(
+    "title,description,city,where",
+    [
+        ("Appartement à louer à Salé", "À 10 min de Rabat", None, "Salé"),
+        ("Appartement à louer Témara", "Proche de Rabat, résidence fermée", None, "Temara"),
+        ("شقة للكراء بتمارة قرب الرباط", None, None, "Temara"),
+        ("Appartement à louer", "À 10 minutes de Rabat", "Salé", "Salé"),
+        ("Appartement à louer Sala Al Jadida", "À 15 min du centre-ville de Rabat", "Rabat", "Salé"),
+    ],
+)
+def test_rabat_proximity_is_not_rabat(title, description, city, where):
+    c = classify(RT(title, description, city))
+    assert c.category == "out_of_area", c.reasons
+    assert where in c.reasons[0], c.reasons
+
+
+# Trap: the region name and places named after Rabat are not Rabat
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Région Rabat-Salé-Kénitra, résidence fermée",
+        "Proche de l'UIR de Rabat",
+        "À 5 min de l'aéroport Rabat-Salé",
+        "Près de la gare de Rabat",
+    ],
+)
+def test_rabat_region_and_institutions_are_not_rabat(description):
+    c = classify(RT("Appartement à louer Tabriquet", description, "Salé"))
+    assert c.category == "out_of_area", c.reasons
+    assert "Tabriquet" in c.reasons[0], c.reasons
+
+
+def test_rabat_own_city_never_hides_a_rabat_listing():
+    # home-city skip: "Rabat" in OTHER_CITIES never fires for the Rabat area
+    for title in ["Appartement à louer Rabat Agdal", "Appartement à louer médina Rabat", "Appartement à louer"]:
+        c = classify(RT(title, None, "Rabat"))
+        assert c.category == "rental_monthly", (title, c.reasons)
+        assert not any("Located in Rabat" in r for r in c.reasons), c.reasons
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Appartement à louer, Hassan II",                       # avenue Hassan II exists in every city
+        "Appartement à louer, contact Hassan",                  # a person's name
+        "Appartement à louer, vue sur l'océan",                 # not the Océan district
+        "Appartement à louer médina de Salé",
+    ],
+)
+def test_rabat_ambiguous_district_words_are_not_evidence(title):
+    # in a Salé listing these words must not pull it into Rabat
+    c = classify(RT(title, None, "Salé"))
+    assert c.category == "out_of_area", c.reasons
+
+
+def test_rabat_agdal_of_another_city_is_not_rabat():
+    c = classify(RT("Appartement à louer Agdal Marrakech", None, None))
+    assert c.category == "out_of_area" and "Marrakech" in c.reasons[0], c.reasons
+
+
+def test_sala_and_kenitra_unchanged_by_rabat():
+    # Sala row saying Rabat → still out; Sala proximity to Rabat → still in
+    c = classify(AT("Appartement à louer à Rabat Agdal", None, None))
+    assert c.category == "out_of_area" and c.reasons[0].startswith("Located in Rabat (Agdal), not Sala Al Jadida")
+    assert classify(AT("Appartement à louer", "À 15 min de Rabat, proche tramway", "Salé", "Sala El Jadida",
+                       "avito")).category == "rental_monthly"
+    assert classify(KT("Appartement à louer", "À 30 min de Rabat, proche autoroute")).category == "rental_monthly"
+    assert classify(KT("Appartement à louer Hay Riad", None, "Rabat")).category == "out_of_area"
+
+
+@pytest.mark.parametrize(
+    "title,description,where",
+    [
+        # live Sala row #204 seen from Rabat: "rabat" inside a web address is not the city
+        ("Appartement neuf à louer à Salé Al Jadida", "Site web : www.fifthavrabat.ma", "Salé"),
+        # live Sala row #118: "Résidence Agdal" is a residence name in Sala Al Jadida, not the district
+        ("Appartement à louer 67 m² à Salé", "Appartement à Sala El Jadida, Résidence Agdal", "Salé"),
+    ],
+)
+def test_rabat_live_traps(title, description, where):
+    c = classify(RT(title, description, "Salé"))
+    assert c.category == "out_of_area", c.reasons
+    assert where in c.reasons[0], c.reasons

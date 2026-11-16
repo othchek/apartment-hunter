@@ -906,6 +906,7 @@
       new MutationObserver(() => place(true))
         .observe(group, { subtree: true, attributes: true, attributeFilter: ["aria-checked"] });
       new ResizeObserver(() => place(false)).observe(group);  // drawer/filters opening, fonts loading, resizes
+      document.fonts?.ready.then(() => place(false));  // label widths change once the web font is in
     }
   }
 

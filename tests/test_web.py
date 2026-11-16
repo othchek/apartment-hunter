@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timedelta
 
 import pytest
@@ -357,6 +358,15 @@ def test_api_areas_lists_config_areas(tmp_path):
     assert [a["slug"] for a in got] == list(AREAS)
     assert got[0] == {"slug": "sala-al-jadida", "label": "Sala Al Jadida", "city": "Salé", "scope": "district"}
     assert {"slug": "kenitra", "label": "Kénitra", "city": "Kénitra", "scope": "city"} in got
+    assert got[2] == {"slug": "rabat", "label": "Rabat", "city": "Rabat", "scope": "city"}
+    assert len(got) == 3
+
+
+def test_area_switch_renders_three_areas_with_short_labels(tmp_path):
+    html = TestClient(create_app(tmp_path / "a.db")).get("/").text
+    for slug, short in [("sala-al-jadida", "S"), ("kenitra", "K"), ("rabat", "R")]:
+        assert f'data-area="{slug}"' in html
+        assert re.search(rf'data-area="{slug}"[^>]*data-short="{short}"', html)
 
 
 @pytest.fixture

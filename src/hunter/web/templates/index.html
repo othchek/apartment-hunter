@@ -40,7 +40,7 @@
         <div class="area-switch" id="area-switch" role="radiogroup" aria-label="Area">
           {% for a in areas %}<button type="button" role="radio" data-area="{{ a.slug }}" data-label="{{ a.label }}"
             data-city="{{ a.city }}" data-scope="{{ a.scope }}" data-short="{{ a.label[:1] }}" aria-checked="{{ 'true' if loop.first else 'false' }}"
-            title="{{ a.label }}{% if a.scope == 'city' %} (whole city){% else %}, {{ a.city }}{% endif %}">{{ a.label }}</button>{% endfor %}
+            title="{{ a.label }}{% if a.scope == 'city' %} (whole city){% else %}, {{ a.city }}{% endif %}">{{ a.label.replace(" Al ", " ") }}</button>{% endfor %}
         </div>
 
         <nav class="side-group" aria-label="Browse">

@@ -1,4 +1,4 @@
-"""Seed a demo database with ~20 realistic FAKE Sala Al Jadida listings.
+"""Seed a demo database with realistic FAKE listings (Sala Al Jadida, Kénitra, Rabat).
 
 Runs the real classifier + dedup over them, so the page shows genuine decisions.
 
@@ -72,6 +72,17 @@ KENITRA_DEMO = [
     ("facebook", "k305", "Appartement vue mer Mehdia plage", "Location à l'année, 2 chambres.", 4500, 2, 75, True, None, "Mehdia", 18, 3),
 ]
 
+# (source, id, title, description, price, bedrooms, m2, furnished, neighbourhood, city, hours_ago, n_photos)
+RABAT_DEMO = [
+    ("avito", "r401", "Appartement 2 chambres à louer Agdal", "Proche tramway et facultés, ascenseur, concierge.", 7500, 2, 90, False, "Agdal", "Rabat", 4, 4),
+    ("facebook", "r402", "Appartement meublé Hay Riad, vue jardin", "3 chambres, 2 SDB, parking sous-sol. Longue durée.", 12000, 3, 140, True, "Hay Riad", "Rabat", 13, 5),
+    ("avito", "r403", "شقة للكراء حي السويسي", "شقة من 3 غرف وصالون، حديقة", 15000, 3, 170, False, "Souissi", "Rabat", 28, 3),
+    ("facebook", "r404", "Studio meublé Océan, proche plage", "Studio rénové quartier de l'Océan, idéal cadre.", 4500, 0, 38, True, None, "Rabat", 36, 2),
+    ("avito", "r405", "Appartement à louer Hassan, centre-ville", "2 chambres, balcon, à deux pas de la Tour Hassan.", 6800, 2, 85, False, "Hassan", "Rabat", 50, 3),
+    # proximity to Rabat is not Rabat → hidden as "Outside Rabat"
+    ("facebook", "r406", "Appartement à louer Témara", "À 10 min de Rabat, résidence fermée.", 4200, 2, 80, False, None, "Témara", 20, 2),
+]
+
 # later scrapes saw a lower price
 PRICE_DROPS = {"a102": 6000, "a109": 10200, "f202": 5600}
 # the user's own marks: (status, note)
@@ -81,6 +92,7 @@ MY_MARKS = {
     "f201": ("contacted", "Visit Thursday 17:00, ask about the deposit"),
     "a104": ("not_interested", None),
     "k302": ("favourite", "Near the station — 10 min walk"),
+    "r402": ("contacted", "Agent says the price is negotiable"),
 }
 
 
@@ -105,6 +117,14 @@ def seed(path: Path) -> None:
         storage.upsert_listings(conn, [RawListing(
             source=src, source_id=sid, area="kenitra",
             url=f"https://www.avito.ma/fr/kenitra/appartements/{sid}.htm" if src == "avito"
+            else f"https://www.facebook.com/marketplace/item/{sid}/",
+            title=title, description=desc, price_mad=price, city=city, neighbourhood=hood,
+            bedrooms=bed, surface_m2=m2, furnished=furn, photos=pic(sid, nph),
+        )], now - timedelta(hours=hours))
+    for src, sid, title, desc, price, bed, m2, furn, hood, city, hours, nph in RABAT_DEMO:
+        storage.upsert_listings(conn, [RawListing(
+            source=src, source_id=sid, area="rabat",
+            url=f"https://www.avito.ma/fr/rabat/appartements/{sid}.htm" if src == "avito"
             else f"https://www.facebook.com/marketplace/item/{sid}/",
             title=title, description=desc, price_mad=price, city=city, neighbourhood=hood,
             bedrooms=bed, surface_m2=m2, furnished=furn, photos=pic(sid, nph),
