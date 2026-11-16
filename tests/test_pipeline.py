@@ -238,3 +238,44 @@ def test_manual_trigger_still_wakes_a_sleeping_loop(tmp_path):
     s.run_now(["avito"])
     assert done.wait(2)
     s.stop()
+
+
+class BudgetFake:
+    """Facebook-like scraper: one detail budget for its lifetime, optional per-area share."""
+
+    source = "facebook"
+
+    def __init__(self, demand):
+        self.demand, self.max_details, self.details_used, self.per_area = demand, 30, 0, None
+        self.shares: list[int | None] = []
+        self.known_ids = set()
+
+    def scrape(self, area):
+        self.shares.append(self.per_area)
+        left = self.max_details - self.details_used
+        self.details_used += min(self.demand[area.slug], left, self.per_area if self.per_area is not None else left)
+        return ScrapeResult([], "error", "no listings in fake")
+
+
+def test_facebook_run_shares_one_30_page_budget_across_areas(tmp_path, monkeypatch):
+    areas = {s: config.Area(s, s, s, avito_url="", facebook_url=f"https://fb/{s}") for s in ("a", "b", "c")}
+    monkeypatch.setattr(config, "AREAS", areas)
+    fake = BudgetFake({"a": 4, "b": 50, "c": 50})
+    made = []
+    monkeypatch.setattr(pipeline, "_make_scraper", lambda src: made.append(src) or fake)
+    conn = storage.connect(tmp_path / "db")
+    results = pipeline.run_all_areas(conn, "facebook")
+    assert len(results) == 3 and made == ["facebook"]  # ONE scraper (one budget) for the whole run
+    assert fake.shares == [10, 13, 13]  # fair split; what an area doesn't use rolls over
+    assert fake.details_used == 30
+
+
+def test_next_run_gets_a_fresh_budget(tmp_path, monkeypatch):
+    areas = {s: config.Area(s, s, s, avito_url="", facebook_url=f"https://fb/{s}") for s in ("a", "b")}
+    monkeypatch.setattr(config, "AREAS", areas)
+    fakes = []
+    monkeypatch.setattr(pipeline, "_make_scraper", lambda src: fakes.append(BudgetFake({"a": 99, "b": 99})) or fakes[-1])
+    conn = storage.connect(tmp_path / "db")
+    pipeline.run_all_areas(conn, "facebook")
+    pipeline.run_all_areas(conn, "facebook")
+    assert [f.details_used for f in fakes] == [30, 30]

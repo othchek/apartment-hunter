@@ -408,3 +408,79 @@ def test_facebook_floor_comes_from_text():
     assert _with_text_hints(rdc).floor == 0
     tall = RawListing(source="facebook", source_id="3", area="sala-al-jadida", url="u", title="immeuble R+4")
     assert _with_text_hints(tall).floor is None
+
+
+# ---------------------------------------------------------------- one detail budget per run
+# Global constraint: <= 30 detail pages per Facebook RUN, i.e. across every area of that run.
+
+
+def _eligible(area=AREA) -> int:
+    from hunter.scrapers.facebook import detail_priority
+
+    return sum(detail_priority(l, area) is not None for l in parse_search_html(SEARCH, area.slug))
+
+
+def test_detail_budget_is_shared_by_every_scrape_of_one_scraper():
+    fb = FakeBrowser()
+    s, _ = _scraper(fb, max_details=30)
+    e = _eligible()
+    assert e > 10  # enough cards that 3 areas would blow a per-area budget
+    for _ in range(3):
+        s.known_ids = set()
+        assert s.scrape(AREA).status == "ok"
+    assert len(fb.detail_urls) == min(3 * e, 30) <= 30
+    assert s.details_used == len(fb.detail_urls)
+
+
+def test_per_area_share_caps_a_single_scrape():
+    fb = FakeBrowser()
+    s, _ = _scraper(fb, max_details=30)
+    s.per_area = 5
+    s.scrape(AREA)
+    assert len(fb.detail_urls) == 5 and s.details_used == 5
+
+
+def test_exhausted_budget_still_scrapes_the_search_page():
+    fb = FakeBrowser()
+    s, _ = _scraper(fb, max_details=30)
+    s.details_used = 30
+    result = s.scrape(AREA)
+    assert result.status == "ok" and len(result.listings) == 24
+    assert fb.detail_urls == [] and len(fb.calls) == 1
+
+
+def test_card_with_only_price_and_location_gets_its_city():
+    # seen on Rabat's search page: no title line, just "MAD800" and "Rabat, Morocco"
+    l = _from_card("1664009978689127", ["MAD800", "Rabat, Morocco"], None, "rabat")
+    assert l.city == "Rabat" and l.price_mad == 800
+    one_line = _from_card("2", ["MAD800", "Bel appartement"], None, "rabat")
+    assert one_line.city is None and one_line.title == "Bel appartement"  # a lone title stays a title
+
+
+# ---------------------------------------------------------------- Rabat (whole city)
+
+
+def test_rabat_facebook_url_is_city_centred_5km():
+    from urllib.parse import parse_qs, urlparse
+
+    u = urlparse(AREAS["rabat"].facebook_url)
+    assert u.path == "/marketplace/107930952574950/propertyrentals"  # FB city_page "Rabat, Morocco"
+    q = {k: v[0] for k, v in parse_qs(u.query).items()}
+    assert (q["latitude"], q["longitude"], q["radius"]) == ("33.985", "-6.85", "5")
+    assert q["sortBy"] == "creation_time_descend"
+
+
+def test_parse_rabat_search_fixture():
+    from collections import Counter
+
+    from hunter.scrapers.facebook import detail_priority
+
+    html = (Path(__file__).parent / "fixtures" / "facebook" / "search_rabat.html").read_text()
+    listings = parse_search_html(html, "rabat")
+    assert len(listings) == 54
+    assert Counter(l.city for l in listings) == {"Rabat": 54}  # no Salé/Témara at 5 km
+    assert all(l.area == "rabat" and l.url.startswith("https://www.facebook.com/marketplace/item/") for l in listings)
+    assert sum(l.price_mad is not None for l in listings) == 39
+    rabat = AREAS["rabat"]
+    assert all(detail_priority(l, rabat) is not None for l in listings)  # all eligible for a detail visit
+    assert not is_login_wall(html, rabat.facebook_url)

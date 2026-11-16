@@ -62,8 +62,17 @@ AREAS: dict[str, Area] = {
         city="Rabat",
         scope="city",
         aliases=("rabat", "rbat", "الرباط"),
-        # URLs filled in by the scrapers track; an empty URL means that source skips this area.
-        avito_url="",
-        facebook_url="",
+        # Avito city-wide search; recon 2026-11-16: 37/37 cards city "Rabat" (no Salé/Témara), 3842 ads,
+        # neighbourhoods Hay Riad 16, Agdal 11, Souissi 3, Hassan 3, Diour Jamaa 2, Guich Oudaya 1.
+        avito_url="https://www.avito.ma/fr/rabat/appartements-%C3%A0_louer",
+        # Rabat's FB location id (city_page "Rabat, Morocco"), centred on the city (Agdal/Hassan),
+        # radius 5 km: Hay Riad, Souissi, Océan, Yacoub El Mansour, Oudayas; Salé's centre is ~7 km and
+        # Témara's ~8 km away. FB echoes buyLocation 33.9865,-6.8517 / radius 5000. Recon 2026-11-16:
+        # 5 km -> 54/54 cards Rabat, 0 Salé, 0 Témara; 6 km -> 49 Rabat, 4 Salé, 1 Temara (so not 6).
+        # Some "Rabat"-labelled cards still describe Salé/Témara flats in their text (left to classify).
+        facebook_url=(
+            "https://www.facebook.com/marketplace/107930952574950/propertyrentals"
+            "?latitude=33.985&longitude=-6.85&radius=5&sortBy=creation_time_descend&exact=false"
+        ),
     ),
 }

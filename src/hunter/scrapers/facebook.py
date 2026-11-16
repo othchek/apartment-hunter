@@ -193,6 +193,10 @@ def _from_json(d: dict, area: str) -> RawListing:
     )
 
 
+# a card with no title line: just the price and "Rabat, Morocco"
+_LOCATION_LINE = re.compile(r"^[^,]{2,40}, (?:Morocco|Maroc|المغرب)$")
+
+
 def _from_card(item_id: str, lines: list[str], img: str | None, area: str) -> RawListing | None:
     lines = [x for x in lines if x.strip().lower() not in _BADGES]
     price = None
@@ -209,7 +213,7 @@ def _from_card(item_id: str, lines: list[str], img: str | None, area: str) -> Ra
         return None
     # last line is the location; anything between price and location is the (wrapped) title
     title = " ".join(lines[:-1]) if len(lines) > 1 else lines[0]
-    city = lines[-1].split(",")[0].strip() if len(lines) > 1 else None
+    city = lines[-1].split(",")[0].strip() if len(lines) > 1 or _LOCATION_LINE.match(lines[0]) else None
     return _with_text_hints(
         RawListing(
             source="facebook",
@@ -327,7 +331,11 @@ class FacebookScraper:
         sleep: Callable[[float], None] = time.sleep,
     ):
         self.profile_dir = Path(profile_dir)
+        # Detail-page budget for this scraper's LIFETIME = one run over every area (plan: <= 30 per
+        # run). The run loop (pipeline.run_areas) may set `per_area` to share it fairly between areas.
         self.max_details = max_details
+        self.details_used = 0
+        self.per_area: int | None = None
         self.headless = headless
         self.known_ids = set(known_ids)
         self.fetch = fetch
@@ -364,9 +372,13 @@ class FacebookScraper:
                 for i, l in enumerate(found.values())
                 if l.source_id not in self.known_ids and (p := detail_priority(l, area)) is not None
             ]
-            todo = [l for _, _, l in sorted(ranked, key=lambda t: t[:2])][: self.max_details]
+            cap = max(0, self.max_details - self.details_used)
+            if self.per_area is not None:
+                cap = min(cap, self.per_area)
+            todo = [l for _, _, l in sorted(ranked, key=lambda t: t[:2])][:cap]
             for l in todo:
                 self.sleep(random.uniform(*self.delay))
+                self.details_used += 1  # counted before loading: a failed load still hit Facebook
                 final, html = fetch(l.url, 0)
                 if is_login_wall(html, final):
                     return ScrapeResult(list(found.values()), "login_required", f"Facebook login wall at {final}")

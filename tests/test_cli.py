@@ -186,3 +186,15 @@ def test_service_reachable_false_when_nothing_listens():
     port = s.getsockname()[1]
     s.close()
     assert cli._service_reachable(port) is False
+
+
+def test_scrape_all_areas_uses_one_scraper_per_source(monkeypatch, db):
+    # one scraper per source per command = one Facebook detail budget for the whole run
+    made = []
+    fake = FakeScraper("facebook", ScrapeResult([_l("9", "facebook")], "ok"))
+    monkeypatch.setattr(cli, "SCRAPERS", {"facebook": lambda: made.append(1) or fake})
+    from hunter import config
+
+    with_url = [a.slug for a in config.AREAS.values() if a.facebook_url]
+    cli.main(["--db", str(db), "scrape", "--source", "facebook"])
+    assert len(made) == 1 and fake.areas == with_url and len(with_url) >= 2
