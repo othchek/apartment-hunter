@@ -62,8 +62,9 @@ AREAS: dict[str, Area] = {
         city="Rabat",
         scope="city",
         aliases=("rabat", "rbat", "الرباط"),
-        # URLs filled in by the scrapers track; an empty URL means that source skips this area.
-        avito_url="",
+        # Avito city-wide search; recon 2026-11-16: 37/37 cards city "Rabat" (no Salé/Témara), 3842 ads,
+        # neighbourhoods Hay Riad 16, Agdal 11, Souissi 3, Hassan 3, Diour Jamaa 2, Guich Oudaya 1.
+        avito_url="https://www.avito.ma/fr/rabat/appartements-%C3%A0_louer",
         facebook_url="",
     ),
 }

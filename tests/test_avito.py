@@ -342,3 +342,25 @@ def test_floor_falls_back_to_text_when_param_missing():
     assert by_id["59035476"] == 1  # "au 1er étage ... en R+5": the building height is not the floor
     k, _ = parse_search_page((FIX / "search_kenitra.html").read_text().replace('"id": "floor"', '"id": "nofloor"'), "kenitra")
     assert {l.source_id: l.floor for l in k}["58281886"] == 0  # "au rez-de-chaussée"
+
+
+# ---------------------------------------------------------------- Rabat (whole city)
+
+RABAT = AREAS["rabat"]
+
+
+def test_rabat_has_city_wide_avito_url():
+    assert RABAT.avito_url == "https://www.avito.ma/fr/rabat/appartements-%C3%A0_louer"
+
+
+def test_parse_rabat_search_page():
+    from collections import Counter
+
+    listings, next_url = parse_search_page((FIX / "search_rabat.html").read_text(), "rabat")
+    assert len(listings) == 37
+    assert all(l.area == "rabat" and l.city == "Rabat" for l in listings)  # no Salé/Témara cards
+    hoods = Counter(l.neighbourhood for l in listings)
+    assert hoods["Hay Riad"] == 16 and hoods["Agdal"] == 11 and hoods["Souissi"] == 3
+    assert next_url == "https://www.avito.ma/fr/rabat/appartements-%C3%A0_louer?o=2"
+    # page 1 is sorted by listTime, so it is mostly bumped old ads: their real date comes from the id
+    assert sum(l.posted_at < l.refreshed_at for l in listings) == 33
