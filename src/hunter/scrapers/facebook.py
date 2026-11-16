@@ -193,6 +193,10 @@ def _from_json(d: dict, area: str) -> RawListing:
     )
 
 
+# a card with no title line: just the price and "Rabat, Morocco"
+_LOCATION_LINE = re.compile(r"^[^,]{2,40}, (?:Morocco|Maroc|المغرب)$")
+
+
 def _from_card(item_id: str, lines: list[str], img: str | None, area: str) -> RawListing | None:
     lines = [x for x in lines if x.strip().lower() not in _BADGES]
     price = None
@@ -209,7 +213,7 @@ def _from_card(item_id: str, lines: list[str], img: str | None, area: str) -> Ra
         return None
     # last line is the location; anything between price and location is the (wrapped) title
     title = " ".join(lines[:-1]) if len(lines) > 1 else lines[0]
-    city = lines[-1].split(",")[0].strip() if len(lines) > 1 else None
+    city = lines[-1].split(",")[0].strip() if len(lines) > 1 or _LOCATION_LINE.match(lines[0]) else None
     return _with_text_hints(
         RawListing(
             source="facebook",
