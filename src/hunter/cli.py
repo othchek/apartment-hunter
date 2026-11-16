@@ -35,17 +35,13 @@ _profile_dir = config.PROFILE_DIR  # overridable with `--profile-dir` on scrape
 SCRAPERS: dict[str, Callable[[], Scraper]] = {"avito": _avito, "facebook": _facebook}
 
 
-def run_one(conn, source: str, area: config.Area) -> ScrapeResult:
-    from .pipeline import run_scrape
-
-    result = run_scrape(conn, source, area, SCRAPERS[source]())
+def _report(result: ScrapeResult, source: str) -> None:
     new = getattr(result, "new_count", 0)
     print(f"{source}: {len(result.listings)} listings, {new} new, status={result.status}")
     if result.error:
         print(f"  {result.error}")
     if result.status == "login_required":
         print("  Facebook needs you to log in again: run `uv run hunter login-facebook`")
-    return result
 
 
 def _cmd_scrape(args) -> int:
@@ -54,9 +50,13 @@ def _cmd_scrape(args) -> int:
     conn = storage.connect(args.db)
     areas = [config.AREAS[args.area]] if args.area else list(config.AREAS.values())
     sources = [args.source] if args.source else list(SCRAPERS)
-    results = [
-        run_one(conn, s, a) for s in sources for a in areas if getattr(a, f"{s}_url", "")
-    ]
+    from .pipeline import run_areas
+
+    results = []
+    for s in sources:
+        todo = [a for a in areas if getattr(a, f"{s}_url", "")]
+        if todo:  # one scraper per source = one Facebook detail budget for the whole command
+            results += run_areas(conn, s, todo, SCRAPERS[s](), report=lambda r, s=s: _report(r, s))
     return 0 if all(r.status == "ok" for r in results) else 1
 
 

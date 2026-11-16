@@ -327,7 +327,11 @@ class FacebookScraper:
         sleep: Callable[[float], None] = time.sleep,
     ):
         self.profile_dir = Path(profile_dir)
+        # Detail-page budget for this scraper's LIFETIME = one run over every area (plan: <= 30 per
+        # run). The run loop (pipeline.run_areas) may set `per_area` to share it fairly between areas.
         self.max_details = max_details
+        self.details_used = 0
+        self.per_area: int | None = None
         self.headless = headless
         self.known_ids = set(known_ids)
         self.fetch = fetch
@@ -364,9 +368,13 @@ class FacebookScraper:
                 for i, l in enumerate(found.values())
                 if l.source_id not in self.known_ids and (p := detail_priority(l, area)) is not None
             ]
-            todo = [l for _, _, l in sorted(ranked, key=lambda t: t[:2])][: self.max_details]
+            cap = max(0, self.max_details - self.details_used)
+            if self.per_area is not None:
+                cap = min(cap, self.per_area)
+            todo = [l for _, _, l in sorted(ranked, key=lambda t: t[:2])][:cap]
             for l in todo:
                 self.sleep(random.uniform(*self.delay))
+                self.details_used += 1  # counted before loading: a failed load still hit Facebook
                 final, html = fetch(l.url, 0)
                 if is_login_wall(html, final):
                     return ScrapeResult(list(found.values()), "login_required", f"Facebook login wall at {final}")

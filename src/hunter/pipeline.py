@@ -64,9 +64,29 @@ def areas_for(source: str) -> list[config.Area]:
     return [a for a in config.AREAS.values() if getattr(a, attr, "")]
 
 
+def run_areas(
+    conn, source: str, areas: list[config.Area], scraper=None,
+    report: Callable[[ScrapeResult], None] | None = None,
+) -> list[ScrapeResult]:
+    """One run of `source` over `areas` with ONE scraper, so per-run limits hold for the whole run
+    (Facebook: <= max_details detail pages in total, not per area). A scraper with a `per_area`
+    attribute gets a fair share of what is left before each area; unused pages roll over."""
+    scraper = scraper or _make_scraper(source)
+    results = []
+    for i, area in enumerate(areas):
+        if hasattr(scraper, "per_area"):
+            left = max(0, scraper.max_details - scraper.details_used)
+            scraper.per_area = -(-left // (len(areas) - i))  # ceil
+        result = run_scrape(conn, source, area, scraper)
+        results.append(result)
+        if report:
+            report(result)
+    return results
+
+
 def run_all_areas(conn, source: str) -> list[ScrapeResult]:
     """One scheduled job = this source over every configured area, one after the other."""
-    return [run_scrape(conn, source, a) for a in areas_for(source)]
+    return run_areas(conn, source, areas_for(source))
 
 
 def facebook_profile_ready(profile_dir: Path = config.PROFILE_DIR) -> bool:

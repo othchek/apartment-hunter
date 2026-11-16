@@ -408,3 +408,42 @@ def test_facebook_floor_comes_from_text():
     assert _with_text_hints(rdc).floor == 0
     tall = RawListing(source="facebook", source_id="3", area="sala-al-jadida", url="u", title="immeuble R+4")
     assert _with_text_hints(tall).floor is None
+
+
+# ---------------------------------------------------------------- one detail budget per run
+# Global constraint: <= 30 detail pages per Facebook RUN, i.e. across every area of that run.
+
+
+def _eligible(area=AREA) -> int:
+    from hunter.scrapers.facebook import detail_priority
+
+    return sum(detail_priority(l, area) is not None for l in parse_search_html(SEARCH, area.slug))
+
+
+def test_detail_budget_is_shared_by_every_scrape_of_one_scraper():
+    fb = FakeBrowser()
+    s, _ = _scraper(fb, max_details=30)
+    e = _eligible()
+    assert e > 10  # enough cards that 3 areas would blow a per-area budget
+    for _ in range(3):
+        s.known_ids = set()
+        assert s.scrape(AREA).status == "ok"
+    assert len(fb.detail_urls) == min(3 * e, 30) <= 30
+    assert s.details_used == len(fb.detail_urls)
+
+
+def test_per_area_share_caps_a_single_scrape():
+    fb = FakeBrowser()
+    s, _ = _scraper(fb, max_details=30)
+    s.per_area = 5
+    s.scrape(AREA)
+    assert len(fb.detail_urls) == 5 and s.details_used == 5
+
+
+def test_exhausted_budget_still_scrapes_the_search_page():
+    fb = FakeBrowser()
+    s, _ = _scraper(fb, max_details=30)
+    s.details_used = 30
+    result = s.scrape(AREA)
+    assert result.status == "ok" and len(result.listings) == 24
+    assert fb.detail_urls == [] and len(fb.calls) == 1
