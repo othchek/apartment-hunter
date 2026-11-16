@@ -310,6 +310,15 @@ select {
   background: var(--sunk); font-size: 15px; font-weight: 500; cursor: pointer;
 }
 select:focus { outline: 0; box-shadow: inset 0 0 0 1.5px var(--ink); }
+/* toolbar sort: same pill shape as the ghost buttons next to it */
+.sort-wrap::after { top: 19px; }
+.sort-wrap select {
+  height: 48px; width: auto; padding-left: 22px; border-radius: 999px; font-size: 15px; color: var(--ink);
+  background: transparent; box-shadow: inset 0 0 0 1px var(--line);
+}
+.sort-wrap select:hover { background: var(--hover); }
+.sort-wrap select:focus-visible { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.sort-wrap select:focus:not(:focus-visible) { box-shadow: inset 0 0 0 1px var(--line); }
 
 .segmented { display: inline-flex; gap: 2px; padding: 4px; border-radius: 999px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
 .segmented button {

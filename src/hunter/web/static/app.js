@@ -35,6 +35,7 @@
   const DEFAULTS = { area: DEFAULT_AREA, min_rooms: "2", sources: "avito,facebook", show: "visible" };
   const FIELDS = ["min_price", "max_price", "min_rooms", "min_surface", "furnished", "neighbourhood", "sources", "posted_within_days", "show", "user_status", "area"];
   const NOT_FILTERS = ["show", "user_status", "area"];  // view state, not sidebar filters
+  const SORTS = ["price_asc", "price_desc"];
   const MY_LABELS = { favourite: "Favourites", contacted: "Contacted" };
   const STATUS_LABELS = { favourite: "Favourite", contacted: "Contacted", not_interested: "Not interested" };
   // models.AMENITIES, in that order
@@ -49,6 +50,7 @@
     const q = new URLSearchParams(location.search);
     for (const f of FIELDS) state[f] = q.get(f) ?? DEFAULTS[f] ?? "";
     state.drops = q.get("drops") === "1";  // client-side quick filter, never sent to the API
+    state.sort = SORTS.includes(q.get("sort")) ? q.get("sort") : "";  // client-side too; "" = newest first
   }
   function writeUrl() {
     const q = new URLSearchParams();
@@ -57,6 +59,7 @@
       if (v !== "" && v !== (DEFAULTS[f] ?? "")) q.set(f, v);
     }
     if (state.drops) q.set("drops", "1");
+    if (state.sort) q.set("sort", state.sort);
     const s = q.toString();
     history.replaceState(null, "", s ? `?${s}` : location.pathname);
   }
@@ -130,6 +133,11 @@
     form.elements[name].addEventListener("input", (e) => { state[name] = e.target.value.trim(); changed({ debounce: true }); });
   }
   form.elements.posted_within_days.addEventListener("change", (e) => { state.posted_within_days = e.target.value; changed(); });
+  $("#sort").addEventListener("change", (e) => {
+    state.sort = e.target.value;
+    writeUrl();
+    if (lastData) render(lastData);  // no refetch needed
+  });
   for (const seg of $$(".segmented", form)) {
     seg.addEventListener("click", (e) => {
       const b = e.target.closest("button");
@@ -279,6 +287,21 @@
   }
 
   let lastData = null;
+  // Price sort, client-side. Listings without any price go last either way; ties keep
+  // the server's newest-first order (Array.sort is stable). With a Furnished/Empty filter
+  // the confirmed-vs-not-stated grouping is kept and each group is sorted on its own.
+  const sortPrice = (l) => l.price_mad ?? l.price_hint_mad;
+  function sortListings(list) {
+    if (!state.sort) return list;
+    const dir = state.sort === "price_desc" ? -1 : 1;
+    return [...list].sort((a, b) => {
+      if (state.furnished && !!a.furnished_known !== !!b.furnished_known) return a.furnished_known ? -1 : 1;
+      const pa = sortPrice(a), pb = sortPrice(b);
+      if (pa == null || pb == null) return (pa == null) - (pb == null);
+      return dir * (pa - pb);
+    });
+  }
+
   function render(data) {
     lastData = data;
     const { hidden_counts, my_counts } = data;
@@ -290,7 +313,8 @@
     chip.setAttribute("aria-pressed", String(state.drops));
     $(".n", chip).textContent = drops.length || "";
     chip.disabled = !drops.length && !state.drops;
-    const listings = state.drops ? drops : data.listings;
+    const listings = sortListings(state.drops ? drops : data.listings);
+    $("#sort").value = state.sort;
     const myView = !!state.user_status;
     const hiddenView = state.show !== "visible" && !myView;
     renderNavAndStats(data, drops, !myView && !hiddenView);
@@ -311,7 +335,8 @@
     const fresh = listings.filter((l) => l.is_new).length;
     const parts = [];
     if (furnLabel && !hiddenView) parts.push(`${confirmed} confirmed ${furnLabel}`, `${notStated} not stated`);
-    parts.push(fresh ? `${fresh} new in the last 24 h` : "Nothing new in the last 24 h", "newest first");
+    const order = state.sort === "price_asc" ? "cheapest first" : state.sort === "price_desc" ? "most expensive first" : "newest first";
+    parts.push(fresh ? `${fresh} new in the last 24 h` : "Nothing new in the last 24 h", order);
     if (state.drops) parts.unshift("price drops only");
     $("#result-sub").textContent = myView
       ? "Everything you marked — sidebar filters don't apply here."

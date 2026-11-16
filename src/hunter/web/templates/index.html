@@ -107,6 +107,13 @@
             <button type="button" class="btn ghost filters-toggle" id="filters-toggle" aria-controls="filters" aria-expanded="false">
               <svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg>Filters<span class="badge-count" id="filter-count" hidden></span>
             </button>
+            <div class="select-wrap sort-wrap">
+              <select id="sort" aria-label="Sort listings">
+                <option value="">Newest first</option>
+                <option value="price_asc">Price: low to high</option>
+                <option value="price_desc">Price: high to low</option>
+              </select>
+            </div>
             <button type="button" class="btn ghost chip-toggle" id="drops-chip" aria-pressed="false" title="Only listings whose price went down">
               <svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg><span>Price drops only</span><span class="n"></span>
             </button>
