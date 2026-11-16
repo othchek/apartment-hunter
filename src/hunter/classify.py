@@ -258,6 +258,23 @@ RABAT_DISTRICTS = [("Agdal", r"\bagdal\b|اكدال"), ("Hay Riad", r"\bhay riad
                    ("Océan", r"\bocean\b|المحيط"), ("Souissi", r"\bsouissi\b|السويسي"), ("Médina", r"\bmedina\b|المدين[ةه]"),
                    ("Akkari", r"\bakkari\b|العكاري"), ("Yacoub El Mansour", r"\byacoub el mansour\b|يعقوب المنصور")]
 
+# Salé districts — Sala Al Jadida's neighbours are "outside" for it; all of them are outside Rabat.
+# Also used to make the reason precise ("Located in Salé (Tabriquet)").
+_SALE_NEIGHBOURS = [
+    ("Médina de Salé", r"\bmedina (?:de )?sale\b|المدين[ةه] القديم[ةه]"),
+    ("Tabriquet", r"\btabri(?:quet|ket|kt|9et)\b|تابريكت"), ("Bettana", r"\bbett?ana\b|بطان[ةه]"),
+    ("Sidi Moussa", r"\bsidi moussa\b|سيدي موسى"), ("Hay Salam", r"\bhay (?:es)?salam\b|حي السلام"),
+    ("Laayayda", r"\bla?ayayda\b|\blaayayda\b|(?:ال|ل)عيايد[ةه]"), ("Karia", r"\bkaria\b|القري[ةه]"),
+    ("Hssaine", r"\bhssa[iy]ne?\b|حصين"), ("Sehb El Caid", r"\bs[ae]hb el ca[iï]d\b|صهب القايد"),
+    ("Bab Lamrissa", r"\bbab (?:la|el )?mrissa\b|باب المريس[ةه]"),
+    ("Hay Inbiaat", r"\b(?:hay )?inbi?a+t\b|الانبعاث"),
+]
+SALE_DISTRICTS = [
+    ("Sala Al Jadida", r"\b(?:sala|sale|sla)[\s-]*(?:(?:al|el)[\s-]*)?j(?:a)?dida\b|\bsala la nouvelle\b|سلا (?:ال)?جديد[ةه]"),
+    ("Hay Karima", r"\bhay (?:al |el )?karima\b|حي الكريم[ةه]"), ("Hay Rahma", r"\bhay (?:al |el |er)?rahma\b|حي الرحم[ةه]"),
+    *_SALE_NEIGHBOURS,
+]
+
 # Per-area place tables, keyed by area slug.
 #   inside:  named → the listing is in the area (whole-city areas list their districts here)
 #   outside: named → the listing is out of the area (other districts of the city, nearby towns)
@@ -265,15 +282,8 @@ AREA_PLACES: dict[str, dict[str, list[tuple[str, str]]]] = {
     "sala-al-jadida": {
         "inside": [],
         # other Salé districts (Hay Karima / Hay Rahma deliberately left neutral)
-        "outside": [
-            ("Tabriquet", r"\btabri(?:quet|ket|kt|9et)\b|تابريكت"), ("Bettana", r"\bbett?ana\b|بطان[ةه]"),
-            ("Sidi Moussa", r"\bsidi moussa\b|سيدي موسى"), ("Hay Salam", r"\bhay (?:es)?salam\b|حي السلام"),
-            ("Laayayda", r"\bla?ayayda\b|\blaayayda\b|(?:ال|ل)عيايد[ةه]"), ("Karia", r"\bkaria\b|القري[ةه]"),
-            ("Hssaine", r"\bhssa[iy]ne?\b|حصين"), ("Sehb El Caid", r"\bs[ae]hb el ca[iï]d\b|صهب القايد"),
-            ("Médina de Salé", r"\bmedina (?:de )?sale\b|المدين[ةه] القديم[ةه]"),
-            ("Bab Lamrissa", r"\bbab (?:la|el )?mrissa\b|باب المريس[ةه]"),
-            ("Hay Inbiaat", r"\b(?:hay )?inbi?a+t\b|الانبعاث"), ("Sidi Taibi", r"\bsidi taibi\b|سيدي الطيبي"),
-            ("Bouknadel", r"\bbouknadel\b|بوقنادل"),
+        "outside": _SALE_NEIGHBOURS + [
+            ("Sidi Taibi", r"\bsidi taibi\b|سيدي الطيبي"), ("Bouknadel", r"\bbouknadel\b|بوقنادل"),
         ],
     },
     "kenitra": {
@@ -289,7 +299,33 @@ AREA_PLACES: dict[str, dict[str, list[tuple[str, str]]]] = {
         # nearby towns outside the city proper (Mehdia, Sidi Yahya… are in OTHER_CITIES)
         "outside": [("Sidi Taibi", r"\bsidi taibi\b|سيدي الطيبي")],
     },
+    "rabat": {
+        # Rabat districts — in the area. Ambiguous words are kept strict: "Hassan" is also a first name
+        # and every city has an avenue Hassan II; "l'océan" is a sea view in Harhoura or Mehdia; Médina,
+        # المدينة and التقدم are generic (and Salé has a médina); Agdal also exists in Marrakech and Fès;
+        # Massira is in Témara, so it is left neutral.
+        "inside": [(n, rf"(?<!residence )(?<!residences )(?<!immeuble )(?:{p})") for n, p in [  # not "Résidence Agdal"
+            ("Agdal", r"\bagdal\b(?![\s-]+(?:marrakech|fes)\b)|اكدال"),
+            ("Hay Riad", r"\bhay (?:riad|ryad|riyad)\b|حي الرياض"), ("Souissi", r"\bsouissi\b|السويسي"),
+            ("Hassan", r"\b(?:quartier|hay|tour) hassan\b(?! (?:ii|2)\b)|حي حسان"),
+            ("Océan", r"\b(?:quartier|hay) (?:de l'?|l'?)?ocean\b|حي المحيط"),
+            ("Akkari", r"\bakk?ari\b|العكاري"), ("Yacoub El Mansour", r"\byacoub (?:el )?mansour\b|يعقوب المنصور"),
+            ("Hay Nahda", r"\bhay (?:en |al |el )?nahda\b|حي النهض[ةه]"), ("Takaddoum", r"\btakadd?oum\b|حي التقدم"),
+            ("Youssoufia", r"\byoussoufia\b|اليوسفي[ةه]"), ("Diour Jamaa", r"\bdiour? (?:el )?jamaa?\b|ديور الجامع"),
+            ("Hay El Fath", r"\bhay (?:el |al )?fath\b|حي الفتح"), ("Aviation", r"\baviation\b"),
+            ("Mabella", r"\bmabell?a\b|مابيلا"), ("Les Orangers", r"\bles orangers\b"), ("Kamra", r"\bkamra\b|الكمر[ةه]"),
+        ]],
+        # Salé districts and nearby towns not in OTHER_CITIES (Témara, Harhoura, Skhirat, Ain Aouda… are)
+        "outside": [(f"Salé ({n})", p) for n, p in SALE_DISTRICTS] + [
+            ("Ain Atiq", r"\bain (?:atiq|attiq|ateq)\b|عين عتيق"),
+            ("Bouknadel", r"\b(?:sidi )?bouknadel\b|بوقنادل"),
+        ],
+    },
 }
+
+# Areas named after a city everyone uses as a landmark ("à 10 min de Rabat", "UIR de Rabat",
+# "région Rabat-Salé-Kénitra"): their alias only counts outside proximity clauses and region names.
+_LANDMARK_AREAS = {"rabat"}
 
 # "à 15 min de Rabat", "à 10 minutes de Technopolis et du centre-ville de Rabat", "قرب الرباط":
 # proximity, not location — a proximity word anywhere earlier in the same clause.
@@ -348,7 +384,11 @@ def out_of_area_reason(l: RawListing) -> str | None:
         return None
     places = AREA_PLACES.get(l.area, {"inside": [], "outside": []})
     text = normalize(f"{l.title or ''} {l.description or ''}")
-    if alias.search(text):
+    if l.area in _LANDMARK_AREAS:
+        text = _REGION.sub(" ", text)
+        if _named([(area.label, rf"(?<!\w)(?:{alias.pattern})(?!\w)")], text):  # not "www.xyzrabat.ma"
+            return None
+    elif alias.search(text):
         return None
     text = _REGION.sub(" ", text)
     home = normalize(area.city)
@@ -360,6 +400,9 @@ def out_of_area_reason(l: RawListing) -> str | None:
         if place == "Rabat":
             d = _named(RABAT_DISTRICTS, text)
             place = f"Rabat ({d})" if d else place
+        elif place == "Salé":
+            d = _named(SALE_DISTRICTS, text)
+            place = f"Salé ({d})" if d else place
         return f"Located in {place}, outside {area.label} city" if whole_city else f"Located in {place}, not {area.label}"
 
     # skip the area's own city, and any city whose name is part of the area's own name
