@@ -56,4 +56,14 @@ AREAS: dict[str, Area] = {
             "?latitude=34.256&longitude=-6.582&radius=7&sortBy=creation_time_descend&exact=false"
         ),
     ),
+    "rabat": Area(
+        slug="rabat",
+        label="Rabat",
+        city="Rabat",
+        scope="city",
+        aliases=("rabat", "rbat", "الرباط"),
+        # URLs filled in by the scrapers track; an empty URL means that source skips this area.
+        avito_url="",
+        facebook_url="",
+    ),
 }
