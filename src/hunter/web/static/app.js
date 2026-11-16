@@ -166,6 +166,7 @@
   $("#hoods-clear").addEventListener("click", () => { state.neighbourhood = ""; changed(); });
   function resetFilters() {
     for (const f of FIELDS) if (!NOT_FILTERS.includes(f)) state[f] = DEFAULTS[f] ?? "";
+    state.sort = "";  // it sits in the filter panel, so "Reset filters" resets it too
     changed();
   }
   $("#reset").addEventListener("click", resetFilters);
