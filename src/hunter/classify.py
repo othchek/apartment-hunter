@@ -233,7 +233,8 @@ OTHER_CITIES = [
     ("Mehdia", [r"\bmehd[iy]a\b", r"المهدي[ةه]"]),
     ("Sidi Slimane", [r"\bsidi slimane\b", r"سيدي سليمان"]),
     ("Sidi Kacem", [r"\bsidi (?:kacem|qacem)\b", r"سيدي قاسم"]),
-    ("Sidi Yahya", [r"\bsidi yahya\b", r"سيدي يحيى"]),
+    ("Sidi Yahya Zaer", [r"\bsidi yahya (?:des |el )?zaer\b", r"سيدي يحيى (?:ال)?زعير"]),
+    ("Sidi Yahya", [r"\bsidi yahya\b(?! (?:des |el )?zaer\b)", r"سيدي يحيى(?! (?:ال)?زعير)"]),
     ("Bouznika", [r"\bbouznika\b", r"بوزنيق[ةه]"]),
     ("Skhirat", [r"\bskhirat\b", r"الصخيرات"]),
     ("Harhoura", [r"\bharhoura\b", r"الهرهور[ةه]"]),
@@ -323,9 +324,44 @@ AREA_PLACES: dict[str, dict[str, list[tuple[str, str]]]] = {
     },
 }
 
+# Rabat and Témara both have a Hay Nahda (and maybe a Hay El Fath): neutral for Témara, the city field decides
+_RABAT_SHARED_WITH_TEMARA = {"Hay Nahda", "Hay El Fath"}
+
+
+def _not_street(p: str) -> str:
+    """Not as part of a street name ("avenue Al Massira" exists in every city)."""
+    streets = ("avenue", "av", "boulevard", "bd", "rue", "residence", "immeuble")
+    look = "".join(f"(?<!{w} )(?<!{w} al )(?<!{w} el )" for w in streets)
+    return rf"{look}(?:{p})"
+
+
+AREA_PLACES["temara"] = {
+    # Témara districts — in the area. Street names don't count ("avenue Al Massira" is in every city);
+    # الوفاق alone is a common word. Neutral (the city field decides), from live data: bare "Massira"
+    # (Rabat has a Hay Massira in Yacoub El Mansour; only Témara's numbered sectors Massira 1/2/3 count)
+    # and Guich Oudaya (on the border; Avito files it under Rabat, ads say Rabat or Témara).
+    "inside": [(n, _not_street(p)) for n, p in [
+        ("Massira", r"\b(?:hay |quartier )?(?:al |el )?massira (?:[123]|i{1,3})\b|المسير[ةه] [123]"),
+        ("Wifak", r"\b(?:hay )?(?:al |el )?wifa[kq]\b|حي الوفاق"),
+        ("Oulad Mtaa", r"\bou?l[ae]?d m'?t?a+\b|اولاد مطاع"),
+        ("Maghrib Arabi", r"\bhay (?:al |el )?maghr[ie]b (?:al |el )?arab[ie]\b|حي المغرب العربي"),
+    ]],
+    # Rabat districts (shared names excepted) and Salé districts; nearby towns not in OTHER_CITIES.
+    # Ain Atiq is its own commune south of Témara: outside, like Mehdia for Kénitra.
+    "outside": [(f"Rabat ({n})", p) for n, p in AREA_PLACES["rabat"]["inside"] if n not in _RABAT_SHARED_WITH_TEMARA]
+    + [(f"Salé ({n})", p) for n, p in SALE_DISTRICTS] + [
+        ("Ain Atiq", r"\bain (?:atiq|attiq|ateq)\b|عين عتيق"),
+    ],
+}
+
 # Areas named after a city everyone uses as a landmark ("à 10 min de Rabat", "UIR de Rabat",
 # "région Rabat-Salé-Kénitra"): their alias only counts outside proximity clauses and region names.
-_LANDMARK_AREAS = {"rabat"}
+_LANDMARK_AREAS = {"rabat", "temara"}
+# Per-area names that point at no particular town, removed before reading the text
+# (the prefecture "Skhirat-Témara" from Témara's point of view)
+_AREA_NOISE = {"temara": re.compile(r"\bskhirat[\s-]+temara\b|الصخيرات[\s-]+تمار[ةه]")}
+# Extra landmark phrasing, per area: "entre le centre-ville et la station balnéaire de Témara", "plage de Témara"
+_LANDMARK_EXTRA = {"temara": (re.compile(r"\bentre\b"), re.compile(r"(?:station balneaire|plage|plages)\s+(?:de |d'?)?$"))}
 
 # "à 15 min de Rabat", "à 10 minutes de Technopolis et du centre-ville de Rabat", "قرب الرباط":
 # proximity, not location — a proximity word anywhere earlier in the same clause.
@@ -384,9 +420,18 @@ def out_of_area_reason(l: RawListing) -> str | None:
         return None
     places = AREA_PLACES.get(l.area, {"inside": [], "outside": []})
     text = normalize(f"{l.title or ''} {l.description or ''}")
+    if l.area in _AREA_NOISE:
+        text = _AREA_NOISE[l.area].sub(" ", text)
     if l.area in _LANDMARK_AREAS:
         text = _REGION.sub(" ", text)
-        if _named([(area.label, rf"(?<!\w)(?:{alias.pattern})(?!\w)")], text):  # not "www.xyzrabat.ma"
+        own = rf"(?<!\w)(?:{alias.pattern})(?!\w)"  # not "www.xyzrabat.ma"
+        if l.area in _LANDMARK_EXTRA:
+            clause_word, prefix = _LANDMARK_EXTRA[l.area]
+            for m in re.finditer(own, text):
+                before = text[max(0, m.start() - 70) : m.start()]
+                if clause_word.search(_CLAUSE_END.split(before)[-1]) or prefix.search(before[-40:]):
+                    text = text[: m.start()] + " " * (m.end() - m.start()) + text[m.end() :]
+        if _named([(area.label, own)], text):
             return None
     elif alias.search(text):
         return None
