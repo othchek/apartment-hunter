@@ -286,3 +286,14 @@ def test_next_run_gets_a_fresh_budget(tmp_path, monkeypatch):
     pipeline.run_all_areas(conn, "facebook")
     pipeline.run_all_areas(conn, "facebook")
     assert [f.details_used for f in fakes] == [30, 30]
+
+
+def test_configured_facebook_areas_share_30_pages_without_starving_any(tmp_path, monkeypatch):
+    # the real AREAS (Sala Al Jadida, Kénitra, Rabat, Témara): every area wants more than it can get
+    fake = BudgetFake({s: 50 for s in config.AREAS})
+    monkeypatch.setattr(pipeline, "_make_scraper", lambda src: fake)
+    conn = storage.connect(tmp_path / "db")
+    results = pipeline.run_all_areas(conn, "facebook")
+    assert len(results) == 4
+    assert fake.shares == [8, 8, 7, 7]  # ceil(left / areas left): the 4th area still gets its share
+    assert fake.details_used == 30

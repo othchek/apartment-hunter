@@ -86,7 +86,14 @@ AREAS: dict[str, Area] = {
         # Oued Eddahab 1, Val d'or 1. Avito files Harhoura under Témara; 2 "Autre secteur" ads say
         # "à Skhirat" / "à Rabat" in their title (left to classify).
         avito_url="https://www.avito.ma/fr/temara/appartements-%C3%A0_louer",
-        # Facebook URL filled in by the scrapers track; an empty URL means that source skips this area.
-        facebook_url="",
+        # Témara's FB location id (city_page "Temara"; the /marketplace/temara/ slug does not resolve and
+        # falls back to a 65 km default), re-centred on the city (Wifak/Massira/Hay Nahda), radius 4 km:
+        # Hay Riad/Souissi and Harhoura start ~5 km out, Skhirat ~14 km. FB echoes buyLocation
+        # 33.92,-6.905 / radius 4000. Recon 2026-12-14: 84/84 cards Temara, 0 Rabat, 0 Harhoura,
+        # 0 Skhirat, 0 other. A few card titles still name Hay Riad/Harhoura/Skhirat (left to classify).
+        facebook_url=(
+            "https://www.facebook.com/marketplace/111916645492261/propertyrentals"
+            "?latitude=33.92&longitude=-6.905&radius=4&sortBy=creation_time_descend&exact=false"
+        ),
     ),
 }

@@ -484,3 +484,33 @@ def test_parse_rabat_search_fixture():
     rabat = AREAS["rabat"]
     assert all(detail_priority(l, rabat) is not None for l in listings)  # all eligible for a detail visit
     assert not is_login_wall(html, rabat.facebook_url)
+
+
+# ---------------------------------------------------------------- Témara (whole city)
+
+
+def test_temara_facebook_url_is_city_centred_4km():
+    from urllib.parse import parse_qs, urlparse
+
+    u = urlparse(AREAS["temara"].facebook_url)
+    # FB city_page "Temara"; the /marketplace/temara/ slug does NOT resolve (FB falls back to a 65 km default)
+    assert u.path == "/marketplace/111916645492261/propertyrentals"
+    q = {k: v[0] for k, v in parse_qs(u.query).items()}
+    assert (q["latitude"], q["longitude"], q["radius"]) == ("33.92", "-6.905", "4")
+    assert q["sortBy"] == "creation_time_descend"
+
+
+def test_parse_temara_search_fixture():
+    from collections import Counter
+
+    from hunter.scrapers.facebook import detail_priority
+
+    html = (Path(__file__).parent / "fixtures" / "facebook" / "search_temara.html").read_text()
+    listings = parse_search_html(html, "temara")
+    assert len(listings) == 84
+    assert Counter(l.city for l in listings) == {"Temara": 84}  # no Rabat/Harhoura/Skhirat cards at 4 km
+    assert all(l.area == "temara" and l.url.startswith("https://www.facebook.com/marketplace/item/") for l in listings)
+    assert sum(l.price_mad is not None for l in listings) == 76
+    temara = AREAS["temara"]
+    assert all(detail_priority(l, temara) is not None for l in listings)
+    assert not is_login_wall(html, temara.facebook_url)
