@@ -228,7 +228,7 @@ RENTAL = [r"\ba louer\b", r"\blocation\b", r"\bloyer\b", r"\bfor rent\b", r"\bto
 OTHER_CITIES = [
     ("Rabat", [r"\brabat\b", r"الرباط", r"\brbat\b"]),
     ("Salé", [r"\bsale\b", r"\bsla\b", r"(?<!\w)ب?سلا\b", r"\bsala (?:al |el )?jadida\b"]),
-    ("Temara", [r"\btemara\b", r"تمار[ةه]"]),
+    ("Temara", [r"\bt(?:e)?mara\b", r"(?<![^\W\d_])(?:ال|بال|فال|[بلف])?تمار[ةه](?!\w)"]),  # not استمارة ("form")
     ("Kénitra", [r"\bkenitra\b", r"\bk?nitra\b", r"القنيطر[ةه]"]),
     ("Mehdia", [r"\bmehd[iy]a\b", r"المهدي[ةه]"]),
     ("Sidi Slimane", [r"\bsidi slimane\b", r"سيدي سليمان"]),
@@ -335,17 +335,22 @@ def _not_street(p: str) -> str:
     return rf"{look}(?:{p})"
 
 
+# Témara districts (strict forms only). In the Témara area; outside Rabat ("Located in Témara (Wifak)").
+# Street names don't count ("avenue Al Massira" is in every city); الوفاق alone is a common word. Neutral
+# (the city field decides), from live data: bare "Massira" (Rabat has a Hay Massira in Yacoub El Mansour;
+# only Témara's numbered sectors Massira 1/2/3 count) and Guich Oudaya (on the border; Avito files it
+# under Rabat, ads say Rabat or Témara).
+TEMARA_DISTRICTS = [(n, _not_street(p)) for n, p in [
+    ("Massira", r"\b(?:hay |quartier )?(?:al |el )?massira (?:[123]|i{1,3})\b|المسير[ةه] [123]"),
+    ("Wifak", r"\b(?:hay )?(?:al |el )?wifa[kq]\b|حي الوفاق"),
+    ("Oulad Mtaa", r"\bou?l[ae]?d m'?t?a+\b|اولاد مطاع"),
+    ("Maghrib Arabi", r"\bhay (?:al |el )?maghr[ie]b (?:al |el )?arab[ie]\b|حي المغرب العربي"),
+]]
+
+AREA_PLACES["rabat"]["outside"] += [(f"Témara ({n})", p) for n, p in TEMARA_DISTRICTS]
+
 AREA_PLACES["temara"] = {
-    # Témara districts — in the area. Street names don't count ("avenue Al Massira" is in every city);
-    # الوفاق alone is a common word. Neutral (the city field decides), from live data: bare "Massira"
-    # (Rabat has a Hay Massira in Yacoub El Mansour; only Témara's numbered sectors Massira 1/2/3 count)
-    # and Guich Oudaya (on the border; Avito files it under Rabat, ads say Rabat or Témara).
-    "inside": [(n, _not_street(p)) for n, p in [
-        ("Massira", r"\b(?:hay |quartier )?(?:al |el )?massira (?:[123]|i{1,3})\b|المسير[ةه] [123]"),
-        ("Wifak", r"\b(?:hay )?(?:al |el )?wifa[kq]\b|حي الوفاق"),
-        ("Oulad Mtaa", r"\bou?l[ae]?d m'?t?a+\b|اولاد مطاع"),
-        ("Maghrib Arabi", r"\bhay (?:al |el )?maghr[ie]b (?:al |el )?arab[ie]\b|حي المغرب العربي"),
-    ]],
+    "inside": TEMARA_DISTRICTS,
     # Rabat districts (shared names excepted) and Salé districts; nearby towns not in OTHER_CITIES.
     # Ain Atiq is its own commune south of Témara: outside, like Mehdia for Kénitra.
     "outside": [(f"Rabat ({n})", p) for n, p in AREA_PLACES["rabat"]["inside"] if n not in _RABAT_SHARED_WITH_TEMARA]
