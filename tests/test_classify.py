@@ -915,3 +915,146 @@ def test_rabat_live_traps(title, description, where):
     c = classify(RT(title, description, "Salé"))
     assert c.category == "out_of_area", c.reasons
     assert where in c.reasons[0], c.reasons
+
+
+# --- Témara (whole-city area, supervisor fix 9) -----------------------------------
+
+def TT(title, description=None, city="Témara", hood=None, source="facebook", price=4000):
+    l = AT(title, description, city, hood, source, price)
+    l.area = "temara"
+    return l
+
+
+@pytest.mark.parametrize(
+    "title,description,city,hood",
+    [
+        ("Appartement à louer Massira", None, "Témara", None),
+        ("Appartement à louer Massira 2", None, None, None),             # district alone, no city field
+        ("Appartement à louer Massira III", None, "Rabat", None),        # district beats a wrong city field
+        ("شقة للكراء حي المسيرة", None, None, None),
+        ("Appartement à louer Massira 1", None, "Rabat", None),          # numbered sectors are Témara's
+        ("Appartement à louer Wifak", None, None, None),
+        ("شقة للكراء حي الوفاق", None, None, None),
+        ("Appartement à louer Guich Oudaya", None, None, None),
+        ("Appartement à louer Guich Loudaya", None, None, None),
+        ("Appartement à louer Oulad Mtaa", None, None, None),
+        ("Appartement à louer Hay Maghrib Arabi", None, None, None),
+        ("Appartement à louer", None, "Témara", None),                  # whole city: no district needed
+        ("Appartement à louer", None, "Temara", None),                  # home-city skip, unaccented city field
+        ("Appartement à louer", None, None, None),                      # unknown location: keep
+        ("Appartement à louer", None, "Témara", "Massira"),
+        ("Appartement à louer à Témara", None, "Rabat", None),          # alias wins over city field
+        ("Appartement à louer Tmara", None, None, None),
+        ("شقة للكراء بتمارة", None, None, None),
+        ("Appartement à louer Hay Nahda", None, "Témara", None),        # Hay Nahda: in both cities → neutral
+        # proximity the other way: Rabat and its districts as landmarks keep a Témara ad in Témara
+        ("Appartement à louer", "À 10 min de Rabat, résidence fermée", "Témara", None),
+        ("Appartement à louer", "Proche Hay Riad et de l'autoroute", "Témara", None),
+        ("شقة للكراء قرب الرباط", None, "Témara", None),
+        ("Appartement à louer Massira", "À 15 minutes d'Agdal", None, None),
+    ],
+)
+def test_temara_in_area(title, description, city, hood):
+    c = classify(TT(title, description, city, hood))
+    assert c.category == "rental_monthly", c.reasons
+
+
+@pytest.mark.parametrize(
+    "title,description,city,where",
+    [
+        ("Appartement à louer", None, "Rabat", "Rabat"),
+        ("Appartement à louer Hay Riad", None, None, "Rabat (Hay Riad)"),
+        ("Appartement à louer Agdal", None, "Témara", "Rabat (Agdal)"),
+        ("Appartement à louer Souissi", None, None, "Rabat (Souissi)"),
+        ("Appartement à louer à Rabat Agdal", None, "Témara", "Rabat (Agdal)"),
+        ("Appartement à louer Harhoura", None, "Témara", "Harhoura"),
+        ("Appartement à louer Skhirat", None, None, "Skhirat"),
+        ("Appartement à louer Ain Atiq", None, None, "Ain Atiq"),
+        ("Appartement à louer Sidi Yahya Zaer", None, None, "Sidi Yahya Zaer"),
+        ("Appartement à louer Ain Aouda", None, None, "Ain Aouda"),
+        ("Appartement à louer Sala Al Jadida", None, "Témara", "Salé (Sala Al Jadida)"),
+        ("Appartement à louer Tabriquet", None, None, "Tabriquet"),
+        ("Appartement à louer Kénitra", None, None, "Kénitra"),
+    ],
+)
+def test_temara_out_of_area(title, description, city, where):
+    c = classify(TT(title, description, city))
+    assert c.category == "out_of_area", c.reasons
+    assert where in c.reasons[0] and "outside Témara city" in c.reasons[0], c.reasons
+
+
+def test_temara_reason_wording():
+    c = classify(TT("Appartement à louer Hay Riad", None, None))
+    assert c.reasons[0] == "Located in Rabat (Hay Riad), outside Témara city", c.reasons
+
+
+# Trap: Témara itself is a landmark for Harhoura / Skhirat / Ain Atiq ads
+@pytest.mark.parametrize(
+    "title,description,city,where",
+    [
+        ("Appartement à louer Harhoura", "À 10 min de Témara, vue mer", None, "Harhoura"),
+        ("Appartement à louer Skhirat", "Proche de Témara centre", None, "Skhirat"),
+        ("شقة للكراء بالصخيرات قرب تمارة", None, None, "Skhirat"),
+        ("Appartement à louer", "À 5 min de Témara", "Rabat", "Rabat"),
+        # the prefecture "Skhirat-Témara" names no particular town
+        ("Appartement à louer", "Préfecture de Skhirat-Témara", "Rabat", "Rabat"),
+    ],
+)
+def test_temara_proximity_is_not_temara(title, description, city, where):
+    c = classify(TT(title, description, city))
+    assert c.category == "out_of_area", c.reasons
+    assert where in c.reasons[0], c.reasons
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Appartement à louer avenue Al Massira",          # streets named Massira exist in every city
+        "Appartement à louer, boulevard Massira Al Khadra",
+        "Appartement à louer, rue Wifak",
+    ],
+)
+def test_temara_street_names_are_not_districts(title):
+    # in a Rabat listing these words must not pull it into Témara
+    assert classify(TT(title, None, "Rabat")).category == "out_of_area"
+
+
+def test_temara_hay_nahda_is_neutral():
+    # Rabat and Témara both have a Hay Nahda: the city field decides
+    assert classify(TT("Appartement à louer Hay Nahda", None, "Rabat")).category == "out_of_area"
+    assert classify(TT("Appartement à louer Hay Nahda", None, None)).category == "rental_monthly"
+
+
+def test_other_areas_unchanged_by_temara():
+    # Massira stays neutral for Rabat; a Rabat row saying Témara is still out
+    assert classify(RT("Appartement à louer Massira", None, "Rabat")).category == "rental_monthly"
+    assert classify(RT("Appartement à louer Massira", None, None)).category == "rental_monthly"
+    c = classify(RT("Appartement à louer Témara", None, "Rabat"))
+    assert c.category == "out_of_area" and "Temara" in c.reasons[0], c.reasons
+    assert classify(AT("Appartement à louer Témara", None, "Témara")).category == "out_of_area"
+    assert classify(KT("Appartement à louer Témara", None, "Kenitra")).category == "out_of_area"
+
+
+@pytest.mark.parametrize(
+    "title,description,city,hood",
+    [
+        # live Rabat rows: Avito files Massira (Yacoub El Mansour) and Guich Oudaya under Rabat
+        ("Studio à louer", "studio à louer", "Rabat", "Massira"),
+        ("Rabat, quartier Al Massira", "Appartement à louer pour célibataires", "Rabat", "Massira"),
+        ("Appartements meublés et vides à louer", None, "Rabat", "Guich Oudaya"),
+        ("Studio à louer", "Studio en bon état à Guich Oudaya, Rabat", "Rabat", "Guich Oudaya"),
+        # live Rabat rows #908/#915: Témara as a landmark ("entre … et la station balnéaire de Témara")
+        ("Appartement meublé à louer 97 m² à Rabat",
+         "Hay Riad, entre le centre ville et la station balnéaire de Témara, à Rabat", "Rabat", "Hay Riad"),
+        ("Appartement à louer", "À deux pas de la plage de Témara", "Rabat", None),
+    ],
+)
+def test_temara_shared_names_and_landmarks_follow_the_city_field(title, description, city, hood):
+    c = classify(TT(title, description, city, hood))
+    assert c.category == "out_of_area" and "Rabat" in c.reasons[0], c.reasons
+
+
+@pytest.mark.parametrize("title,city", [("Appartement à louer Massira", None), ("Appartement à louer Guich Oudaya", None),
+                                        ("Appartement à louer Massira", "Témara"), ("Appartement à louer Témara plage", None)])
+def test_temara_shared_names_without_other_evidence_stay_in(title, city):
+    assert classify(TT(title, None, city)).category == "rental_monthly"

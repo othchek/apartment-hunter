@@ -109,6 +109,8 @@ h1, h2, h3, h4, p { margin: 0; }
   color: var(--rail-ink); font-size: 14px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   transition: background .15s, color .15s;
 }
+/* four or more areas: a 2-column grid (one row of four doesn't fit the rail) */
+.area-switch.stacked { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: 23px; }
 .area-switch button:hover { color: #fff; }
 .area-switch button[aria-checked="true"] { background: #fff; color: #0e0e0e; }
 
@@ -170,7 +172,7 @@ h1, h2, h3, h4, p { margin: 0; }
   :root[data-rail="collapsed"] .rail-toggle .chev { transform: scaleX(-1); }
 
   /* area switch: stacked initials */
-  :root[data-rail="collapsed"] .area-switch { flex-direction: column; border-radius: 22px; }
+  :root[data-rail="collapsed"] .area-switch { display: flex; flex-direction: column; border-radius: 22px; }
   :root[data-rail="collapsed"] .area-switch .thumb { display: none; }
   :root[data-rail="collapsed"] .area-switch button { flex: none; width: 40px; height: 40px; padding: 0; font-size: 0; }
   :root[data-rail="collapsed"] .area-switch button::before { content: attr(data-short); font-size: 14px; font-weight: 600; }
@@ -324,7 +326,7 @@ select:focus { outline: 0; box-shadow: inset 0 0 0 1.5px var(--ink); }
 .has-thumb > button { position: relative; z-index: 1; font-weight: 500; transition: color .3s var(--ease); }
 .has-thumb > button[aria-checked="true"] { background: transparent; }
 .thumb {
-  position: absolute; z-index: 0; top: 4px; bottom: 4px; left: 0; width: 0; border-radius: 999px;
+  position: absolute; z-index: 0; top: 0; left: 0; width: 0; height: 0; border-radius: 999px;
   background: var(--ink); pointer-events: none; opacity: 0;
   transition: transform .42s cubic-bezier(.3, 1.25, .45, 1), width .42s cubic-bezier(.3, 1.25, .45, 1), opacity .2s;
 }
@@ -561,6 +563,7 @@ select:focus { outline: 0; box-shadow: inset 0 0 0 1.5px var(--ink); }
   .area-switch button { padding: 0 6px; font-size: 13px; }  /* three areas fit the narrower rail */
 }
 @media (max-width: 900px) {
+  .area-switch.stacked { display: flex; border-radius: 999px; }  /* the drawer is wide enough for one row */
   .app { margin: 0; padding: 0; }
   .frame { grid-template-columns: 1fr; border-radius: 0; box-shadow: none; min-height: 100vh; }
   .sidebar {

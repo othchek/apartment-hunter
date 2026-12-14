@@ -1,4 +1,4 @@
-"""Seed a demo database with realistic FAKE listings (Sala Al Jadida, Kénitra, Rabat).
+"""Seed a demo database with realistic FAKE listings (Sala Al Jadida, Kénitra, Rabat, Témara).
 
 Runs the real classifier + dedup over them, so the page shows genuine decisions.
 
@@ -83,6 +83,16 @@ RABAT_DEMO = [
     ("facebook", "r406", "Appartement à louer Témara", "À 10 min de Rabat, résidence fermée.", 4200, 2, 80, False, None, "Témara", 20, 2),
 ]
 
+# (source, id, title, description, price, bedrooms, m2, furnished, neighbourhood, city, hours_ago, n_photos)
+TEMARA_DEMO = [
+    ("avito", "t501", "Appartement 2 chambres à louer Massira 2", "Résidence fermée, ascenseur, proche Marjane.", 3800, 2, 80, False, "Massira", "Témara", 6, 3),
+    ("facebook", "t502", "Appartement meublé Wifak, proche plage", "3 chambres, salon, terrasse. Longue durée.", 5500, 3, 115, True, "Wifak", "Témara", 16, 4),
+    ("avito", "t503", "شقة للكراء أولاد مطاع", "شقة من غرفتين وصالون، الطابق الأول", 3000, 2, 70, False, None, "Témara", 30, 2),
+    ("facebook", "t504", "Appartement à louer Témara, à 10 min de Rabat", "2 chambres, double façade, parking.", 4200, 2, 85, False, None, "Témara", 44, 3),
+    # Rabat district, not a proximity mention → hidden as "Outside Témara"
+    ("avito", "t505", "Appartement à louer Hay Riad", "Standing, 3 chambres, 2 SDB.", 9500, 3, 130, False, "Hay Riad", "Rabat", 22, 3),
+]
+
 # later scrapes saw a lower price
 PRICE_DROPS = {"a102": 6000, "a109": 10200, "f202": 5600}
 # the user's own marks: (status, note)
@@ -93,6 +103,7 @@ MY_MARKS = {
     "a104": ("not_interested", None),
     "k302": ("favourite", "Near the station — 10 min walk"),
     "r402": ("contacted", "Agent says the price is negotiable"),
+    "t502": ("favourite", None),
 }
 
 
@@ -125,6 +136,14 @@ def seed(path: Path) -> None:
         storage.upsert_listings(conn, [RawListing(
             source=src, source_id=sid, area="rabat",
             url=f"https://www.avito.ma/fr/rabat/appartements/{sid}.htm" if src == "avito"
+            else f"https://www.facebook.com/marketplace/item/{sid}/",
+            title=title, description=desc, price_mad=price, city=city, neighbourhood=hood,
+            bedrooms=bed, surface_m2=m2, furnished=furn, photos=pic(sid, nph),
+        )], now - timedelta(hours=hours))
+    for src, sid, title, desc, price, bed, m2, furn, hood, city, hours, nph in TEMARA_DEMO:
+        storage.upsert_listings(conn, [RawListing(
+            source=src, source_id=sid, area="temara",
+            url=f"https://www.avito.ma/fr/temara/appartements/{sid}.htm" if src == "avito"
             else f"https://www.facebook.com/marketplace/item/{sid}/",
             title=title, description=desc, price_mad=price, city=city, neighbourhood=hood,
             bedrooms=bed, surface_m2=m2, furnished=furn, photos=pic(sid, nph),
