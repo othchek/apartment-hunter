@@ -899,7 +899,8 @@
         if (!animate) thumb.style.transition = "none";
         thumb.style.opacity = "1";
         thumb.style.width = `${on.offsetWidth}px`;
-        thumb.style.transform = `translateX(${on.offsetLeft}px)`;
+        thumb.style.height = `${on.offsetHeight}px`;
+        thumb.style.transform = `translate(${on.offsetLeft}px, ${on.offsetTop}px)`;  // also glides between grid rows
         if (!animate) { void thumb.offsetWidth; thumb.style.transition = ""; }
       };
       place(false);

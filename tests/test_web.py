@@ -363,9 +363,9 @@ def test_api_areas_lists_config_areas(tmp_path):
     assert len(got) == 4
 
 
-def test_area_switch_renders_three_areas_with_short_labels(tmp_path):
+def test_area_switch_renders_four_areas_with_short_labels(tmp_path):
     html = TestClient(create_app(tmp_path / "a.db")).get("/").text
-    for slug, short in [("sala-al-jadida", "S"), ("kenitra", "K"), ("rabat", "R")]:
+    for slug, short in [("sala-al-jadida", "S"), ("kenitra", "K"), ("rabat", "R"), ("temara", "T")]:
         assert f'data-area="{slug}"' in html
         assert re.search(rf'data-area="{slug}"[^>]*data-short="{short}"', html)
 
