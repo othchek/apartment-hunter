@@ -364,3 +364,26 @@ def test_parse_rabat_search_page():
     assert next_url == "https://www.avito.ma/fr/rabat/appartements-%C3%A0_louer?o=2"
     # page 1 is sorted by listTime, so it is mostly bumped old ads: their real date comes from the id
     assert sum(l.posted_at < l.refreshed_at for l in listings) == 33
+
+
+# ---------------------------------------------------------------- Témara (whole city)
+
+TEMARA = AREAS["temara"]
+
+
+def test_temara_has_city_wide_avito_url():
+    # ASCII slug: Avito's city slugs have no accents (the Kénitra trap)
+    assert TEMARA.avito_url == "https://www.avito.ma/fr/temara/appartements-%C3%A0_louer"
+
+
+def test_parse_temara_search_page():
+    from collections import Counter
+
+    listings, next_url = parse_search_page((FIX / "search_temara.html").read_text(), "temara")
+    assert len(listings) == 35
+    assert all(l.area == "temara" for l in listings)
+    assert Counter(l.city for l in listings) == {"Temara": 35}  # Avito spells it without the accent; no Rabat
+    hoods = Counter(l.neighbourhood for l in listings)
+    assert hoods["Wifak"] == 13 and hoods["Autre secteur"] == 10 and hoods["Riad Oulad Mtaa"] == 4
+    assert hoods["Harhoura"] == 5  # Avito files Harhoura (a separate coastal commune) under Témara
+    assert next_url == "https://www.avito.ma/fr/temara/appartements-%C3%A0_louer?o=2"
