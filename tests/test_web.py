@@ -359,7 +359,8 @@ def test_api_areas_lists_config_areas(tmp_path):
     assert got[0] == {"slug": "sala-al-jadida", "label": "Sala Al Jadida", "city": "Salé", "scope": "district"}
     assert {"slug": "kenitra", "label": "Kénitra", "city": "Kénitra", "scope": "city"} in got
     assert got[2] == {"slug": "rabat", "label": "Rabat", "city": "Rabat", "scope": "city"}
-    assert len(got) == 3
+    assert got[3] == {"slug": "temara", "label": "Témara", "city": "Témara", "scope": "city"}
+    assert len(got) == 4
 
 
 def test_area_switch_renders_three_areas_with_short_labels(tmp_path):

@@ -210,6 +210,13 @@ def test_rabat_area_configured():
     assert list(config.AREAS)[0] == "sala-al-jadida"  # default area unchanged
 
 
+def test_temara_area_configured():
+    t = config.AREAS["temara"]
+    assert t.scope == "city" and t.city == "Témara" and t.label == "Témara"
+    assert {"temara", "تمارة"} <= set(t.aliases)
+    assert list(config.AREAS) == ["sala-al-jadida", "kenitra", "rabat", "temara"]
+
+
 def test_idle_scheduler_loop_sleeps_between_ticks(tmp_path):
     """Regression: trigger() set the wake event even with nothing queued, so the loop's
     wait(tick) returned at once and the scheduler thread spun at 100% CPU."""
