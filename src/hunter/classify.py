@@ -244,7 +244,7 @@ OTHER_CITIES = [
     ("Ain Aouda", [r"\bain aouda\b", r"عين عود[ةه]"]),
     ("Tanger", [r"\btang(?:er|ier)\b", r"\btanja\b", r"(?<!\w)[بلف]?طنج[ةه]"]),
     ("Marrakech", [r"\bmarra?ke?(?:ch|sh)\b", r"(?<!\w)[بلف]?مراكش"]),
-    ("Fès", [r"\bfe[sz]\b", r"(?<!\w)[بلف]?فاس\b"]),
+    ("Fès", [r"(?<!bab )\bfe[sz]\b", r"(?<!باب )(?<!\w)[بلف]?فاس\b"]),  # not the "Bab Fès" districts
     ("Agadir", [r"\bagadir\b", r"(?<!\w)[بلف]?اكادير"]),
     ("Meknès", [r"\bmeknes\b", r"(?<!\w)[بلف]?مكناس"]),
     ("Tétouan", [r"\btetou?an\b", r"(?<!\w)[بلف]?تطوان"]),
@@ -461,6 +461,15 @@ def out_of_area_reason(l: RawListing) -> str | None:
     hood = normalize(l.neighbourhood or "")
     if hood and (alias.search(hood) or (whole_city and _named(places["inside"], hood))):
         return None
+    # a bare field has no proximity clause: another city or an outside place named there is "out"
+    # (Avito files Harhoura as a neighbourhood of Témara, Tabriquet as one of Salé)
+    if hood:
+        city = _named(others, hood)
+        if city:
+            return located(city)
+        place = _named(places["outside"], hood)
+        if place:
+            return located(place) if whole_city else f"Located in {place} ({area.city}), not {area.label}"
     if l.city and normalize(l.city) != home and not alias.search(normalize(l.city)):
         known = next((n for n, _ in OTHER_CITIES if normalize(n) == normalize(l.city)), l.city)
         return located(known)
