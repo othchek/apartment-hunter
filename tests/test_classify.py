@@ -1058,3 +1058,47 @@ def test_temara_shared_names_and_landmarks_follow_the_city_field(title, descript
                                         ("Appartement à louer Massira", "Témara"), ("Appartement à louer Témara plage", None)])
 def test_temara_shared_names_without_other_evidence_stay_in(title, city):
     assert classify(TT(title, None, city)).category == "rental_monthly"
+
+
+# --- neighbourhood field as "out" evidence (supervisor fix 10) ---------------------
+
+def test_temara_harhoura_neighbourhood_is_out():
+    # Avito files Harhoura as a neighbourhood of Témara
+    c = classify(TT("Appartement 3 chambres à louer", None, "Temara", "Harhoura", "avito"))
+    assert c.category == "out_of_area", c.reasons
+    assert c.reasons[0] == "Located in Harhoura, outside Témara city", c.reasons
+
+
+@pytest.mark.parametrize(
+    "title,description,hood",
+    [
+        ("Appartement 3 chambres à louer", None, "Wifak"),
+        ("Appartement à louer Témara, Massira 2", None, "Harhoura"),      # alias in the text wins
+        ("Appartement à louer Massira 2", None, "Harhoura"),              # inside district in the text wins
+        ("Appartement à louer", None, "Autre secteur"),
+    ],
+)
+def test_temara_neighbourhood_in_or_overridden(title, description, hood):
+    assert classify(TT(title, description, "Temara", hood, "avito")).category == "rental_monthly"
+
+
+@pytest.mark.parametrize(
+    "hood,where",
+    [("Ain Atiq", "Ain Atiq"), ("Hay Riad", "Rabat (Hay Riad)"), ("Skhirat", "Skhirat")],
+)
+def test_temara_neighbourhood_naming_outside_places(hood, where):
+    c = classify(TT("Appartement à louer", None, "Temara", hood, "avito"))
+    assert c.category == "out_of_area" and where in c.reasons[0], c.reasons
+
+
+def test_sala_tabriquet_neighbourhood_is_out():
+    c = classify(AT("Appartement à louer", None, "Salé", "Tabriquet", "avito"))
+    assert c.category == "out_of_area", c.reasons
+    assert c.reasons[0] == "Located in Tabriquet (Salé), not Sala Al Jadida", c.reasons
+
+
+@pytest.mark.parametrize("title,hood", [("Appartement à louer", "Bab Fès"), ("Appartement à louer Bab Fès", None),
+                                        ("شقة للكراء باب فاس", None)])
+def test_bab_fes_is_a_district_not_the_city_of_fes(title, hood):
+    # live Kénitra row #431: Avito neighbourhood "Bab Fès" (a Kénitra district; Salé has a Bab Fès gate too)
+    assert classify(KT(title, None, "Kénitra", hood, "avito")).category == "rental_monthly"
