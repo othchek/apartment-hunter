@@ -1,45 +1,43 @@
 # Apartment Hunter
 
-Collects long-term apartment rentals in **Sala Al Jadida** (Salé) and **Kénitra** from Avito.ma and
-Facebook Marketplace, hides the noise (sales, daily/holiday rentals, rooms/colocation, houses and
-villas, other areas, unrealistic prices, duplicates, listings that disappeared) and shows the rest on
-one local page at <http://127.0.0.1:8765>. Hidden listings are counted in the sidebar and stay one
-click away, so misclassifications can be spotted and moved back.
+Apartment Hunter collects long-term apartment rentals from Avito.ma and Facebook Marketplace in four
+areas: Sala Al Jadida (Salé), Kénitra, Rabat and Témara. It hides sales, daily and holiday rentals,
+rooms and colocation, houses and villas, listings from other areas, unrealistic prices, duplicates and
+listings that disappeared. The rest appear on one local page at <http://127.0.0.1:8765>. The sidebar
+counts the hidden listings by category, so you can open a category and move a misclassified listing
+back.
 
 ![The listings page](docs/screenshot-demo.png)
 
-Everything runs on your own machine: no server, no account to create, no API key.
+Everything runs on your own machine. There is no server, no account to create and no API key.
 
----
+## Quick start
 
-## Quick start (checklist)
+Run these steps in order on a fresh clone. Each step has a section below.
 
-Follow these steps in order on a fresh clone. Details for each step are below.
-
-1. [ ] Install the prerequisites: `git`, `uv` (and Linux with systemd if you want the background service)
-2. [ ] `git clone ...` and `cd apartment-hunter`
-3. [ ] `uv sync`
-4. [ ] `uv run playwright install --with-deps chromium`
-5. [ ] `uv run pytest -q` (all tests must pass)
-6. [ ] `uv run hunter login-facebook` and log in with **your own** Facebook account (optional but recommended)
-7. [ ] `uv run hunter scrape` (first scrape)
-8. [ ] `uv run hunter serve` and open <http://127.0.0.1:8765>
-9. [ ] Optional: install the background service (edit the two paths in `deploy/apartment-hunter.service` first)
-
----
+1. Install `git` and `uv`. The background service also needs Linux with systemd.
+2. `git clone ...` and `cd apartment-hunter`
+3. `uv sync`
+4. `uv run playwright install --with-deps chromium`
+5. `uv run pytest -q`
+6. `uv run hunter login-facebook`, then log in with your own Facebook account. This step is optional.
+7. `uv run hunter scrape`
+8. `uv run hunter serve`, then open <http://127.0.0.1:8765>
+9. Optional: edit the two paths in `deploy/apartment-hunter.service`, then install the background
+   service.
 
 ## 1. Prerequisites
 
 | Need | Why | How to get it |
 |---|---|---|
-| **Linux** (tested on Arch) or macOS | The app itself runs anywhere Python and Chromium run | n/a |
-| **systemd** (Linux only) | Only for the optional background service (step 9) | Present on almost every Linux distribution |
-| **git** | To clone the repo | Your package manager |
-| **uv** | Installs Python 3.12+ and every dependency for you | `curl -LsSf https://astral.sh/uv/install.sh \| sh` (then open a new terminal) |
-| **A Facebook account** | Facebook Marketplace only shows listings to logged-in users | Your own account; see step 6 |
-| **A screen** for step 6 | The Facebook login opens a real browser window once | Normal desktop session |
+| Linux (tested on Arch) or macOS | The app runs anywhere Python and Chromium run | n/a |
+| systemd (Linux only) | Only for the background service in step 9 | Present on most Linux distributions |
+| git | To clone the repo | Your package manager |
+| uv | Installs Python 3.12+ and every dependency | `curl -LsSf https://astral.sh/uv/install.sh \| sh`, then open a new terminal |
+| A Facebook account | Facebook Marketplace shows listings only to logged-in users | Your own account, see step 6 |
+| A screen for step 6 | The Facebook login opens a browser window once | A normal desktop session |
 
-You do **not** need to install Python yourself: `uv` downloads the right version (3.12 or newer).
+You don't need to install Python: `uv` downloads Python 3.12 or newer.
 
 ## 2. Clone
 
@@ -48,7 +46,7 @@ git clone https://github.com/<account>/apartment-hunter.git
 cd apartment-hunter
 ```
 
-Run every command below **from this folder**.
+Run every command below from this folder.
 
 ## 3. Install the dependencies
 
@@ -56,7 +54,7 @@ Run every command below **from this folder**.
 uv sync
 ```
 
-This creates `.venv/` with Python and all the libraries (Playwright, FastAPI, httpx, …).
+This creates `.venv/` with Python and the libraries: Playwright, FastAPI, httpx and the rest.
 
 ## 4. Install the browser
 
@@ -64,43 +62,43 @@ This creates `.venv/` with Python and all the libraries (Playwright, FastAPI, ht
 uv run playwright install --with-deps chromium
 ```
 
-Downloads the Chromium used to read Facebook. `--with-deps` also installs the system libraries it
-needs (it may ask for your `sudo` password on Debian/Ubuntu). If your distribution is not supported
-by `--with-deps` (Arch, for example), drop the flag: `uv run playwright install chromium`.
+This downloads the Chromium that reads Facebook. `--with-deps` also installs the system libraries
+Chromium needs, and may ask for your `sudo` password on Debian and Ubuntu. Some distributions, Arch
+for example, don't support `--with-deps`. On those, run `uv run playwright install chromium`.
 
-## 5. Check that everything works
+## 5. Run the tests
 
 ```bash
 uv run pytest -q
 ```
 
-All tests must pass. They never touch the network, so they work offline.
+All tests must pass. They never use the network, so they run offline.
 
-## 6. Log in to Facebook (once, by hand)
+## 6. Log in to Facebook
 
-The repo contains **no Facebook login**. Each person uses their own account:
+The repo contains no Facebook login. Each person uses their own account:
 
 ```bash
 uv run hunter login-facebook
 ```
 
 1. A browser window opens on facebook.com.
-2. Log in yourself, including any 2-step verification.
-3. The window closes on its own once you are logged in.
+2. Log in, including any 2-step verification.
+3. The window closes 5 seconds after Facebook accepts the login.
 
 What happens to your login:
 
-- Only the **browser session** is saved, in the `browser-profile/` folder. Your password is never stored.
-- `browser-profile/` is git-ignored: it never leaves your machine. **Never commit it or share it**:
-  anyone with that folder is logged in as you.
-- Afterwards Facebook is read invisibly (headless) and gently: one search page plus at most 30
-  listing pages per area per run, at most every 12 hours.
-- If Facebook logs you out (after a few days or weeks), the page shows a yellow banner. Run the same
-  command again.
+- The app saves the browser session in `browser-profile/`. It never stores your password.
+- Git ignores `browser-profile/`. Never commit or share it: anyone with that folder is logged in as
+  you.
+- After the login, Facebook is read in a hidden browser. Each run reads one search page per area and
+  at most 30 listing pages in total. Facebook runs at most every 12 hours.
+- When Facebook logs you out, after a few days or weeks, the page shows a yellow banner. Run
+  `uv run hunter login-facebook` again.
 
-**Skipping this step is fine**: Avito still works, and Facebook is simply skipped.
+You can skip this step. Avito still works, and the app skips Facebook.
 
-> Scraping Facebook goes against Facebook's terms of use. The traffic is kept low, but you use your
+> Scraping Facebook breaks Facebook's terms of use. The app keeps the traffic low, but you use your
 > own account at your own risk.
 
 ## 7. First scrape
@@ -108,11 +106,11 @@ What happens to your login:
 ```bash
 uv run hunter scrape                        # every source, every area
 uv run hunter scrape --source avito         # Avito only
-uv run hunter scrape --area kenitra         # one area (kenitra or sala-al-jadida)
+uv run hunter scrape --area kenitra         # one area: sala-al-jadida, kenitra, rabat or temara
 ```
 
-The first full scrape takes a few minutes. Listings are saved in `data/hunter.db` (created
-automatically, git-ignored).
+The first full scrape takes a few minutes. The listings go into `data/hunter.db`. The app creates
+that file, and git ignores it.
 
 ## 8. Open the page
 
@@ -120,61 +118,61 @@ automatically, git-ignored).
 uv run hunter serve
 ```
 
-Then open <http://127.0.0.1:8765>. While it runs, it also scrapes on its own: **Avito every 3 hours,
-Facebook every 12 hours**. Stop it with `Ctrl+C`.
+Open <http://127.0.0.1:8765>. While `serve` runs, it scrapes Avito every 3 hours and Facebook every
+12 hours. Stop it with `Ctrl+C`.
 
-- `uv run hunter serve --port 9000`: use another port
-- `uv run hunter serve --no-schedule`: page only, no automatic scrapes
-- `uv run hunter status`: last scrape per source, and whether the service is running
+- `uv run hunter serve --port 9000` uses another port.
+- `uv run hunter serve --no-schedule` serves the page without scheduled scrapes.
+- `uv run hunter status` prints the last scrape per source and whether the service is running.
 
-The page is only reachable from your own computer (127.0.0.1).
+The page listens on 127.0.0.1, so only your own computer can open it.
 
 On the page:
 
-- Switch between **Sala Al Jadida** and **Kénitra** at the top of the sidebar.
-- **NEW** marks listings found in the last 24 hours.
-- Use the **star** button to add a listing to your *Favourites*, and mark the ones you have
-  *Contacted*. Both appear under **My list**, across both areas.
-- The **⋯** menu moves a listing to another category if it was misclassified.
+- Pick the area at the top of the sidebar.
+- The New badge marks listings found in the last 24 hours. A reposted old ad gets no New badge.
+- The star adds a listing to Favourites. The Contacted button records that you contacted the owner.
+  My list in the sidebar shows both, for every area.
+- The ⋯ menu on a card moves a misclassified listing to another category.
+- Refresh now starts a scrape without waiting for the schedule.
 
 ## 9. Optional: run it in the background (Linux, systemd)
 
-Without this, scraping only happens while `uv run hunter serve` is open in a terminal. The service
-keeps the page and the scheduled scrapes running whenever you are logged in, with no terminal.
+Without the service, scrapes run only while `uv run hunter serve` is open in a terminal. The service
+runs the page and the scheduled scrapes whenever you are logged in to your desktop.
 
-**First, edit `deploy/apartment-hunter.service`**. It contains the original author's paths. Change
-these two lines to your own:
+First edit `deploy/apartment-hunter.service`. It contains the original author's paths. Change these
+two lines:
 
 ```ini
 WorkingDirectory=/home/<you>/path/to/apartment-hunter
 ExecStart=/home/<you>/.local/bin/uv run hunter serve --port 8765
 ```
 
-- `WorkingDirectory`: the folder you cloned into (`pwd` prints it).
-- `ExecStart`: the full path to `uv` (`which uv` prints it).
+- `WorkingDirectory` is the folder you cloned into. `pwd` prints it.
+- `ExecStart` needs the full path to `uv`. `which uv` prints it.
 
-Then:
+Then install it:
 
 ```bash
-deploy/install.sh       # installs, enables at login, starts now (safe to run again)
-deploy/uninstall.sh     # stops and removes it (your data and Facebook login are kept)
+deploy/install.sh       # installs, enables at login and starts the service; safe to run again
+deploy/uninstall.sh     # stops and removes the service; keeps your data and Facebook login
 ```
 
-| You… | Does scraping continue? |
+| When you | Does scraping continue? |
 |---|---|
 | Close the browser or the terminal | Yes |
 | Lock the screen | Yes |
-| Log out | No, until your next login (unless you run `loginctl enable-linger` once) |
-| Put the PC to sleep or turn it off | No, it picks up when the PC is back on |
+| Log out | No, until your next login. `loginctl enable-linger` keeps it running. |
+| Put the PC to sleep or turn it off | No, it resumes when the PC is back on |
 
-Useful commands:
+Service commands:
 
 - Logs: `journalctl --user -u apartment-hunter -f`
 - Status: `systemctl --user status apartment-hunter`
 - Restart: `systemctl --user restart apartment-hunter`
-- **After `git pull`**: restart the service so it runs the new code.
 
----
+After `git pull`, restart the service so it runs the new code.
 
 ## Troubleshooting
 
@@ -182,27 +180,30 @@ Useful commands:
 |---|---|
 | `uv: command not found` | Install uv (step 1) and open a new terminal |
 | `Executable doesn't exist ... chromium` | Run step 4 |
-| Chromium complains about missing libraries | `uv run playwright install-deps chromium` (Debian/Ubuntu) or install them with your package manager |
-| No Facebook listings / yellow banner on the page | Run `uv run hunter login-facebook` again (step 6) |
-| The page doesn't open | Is `uv run hunter serve` running, or the service (`systemctl --user status apartment-hunter`)? |
-| The service fails to start | The paths in `deploy/apartment-hunter.service` are wrong (step 9); check `journalctl --user -u apartment-hunter -n 50` |
-| `address already in use` on port 8765 | The service is already running, or use `--port` |
-| Want to start from zero | Stop the app, then delete `data/` (listings) and/or `browser-profile/` (Facebook login) |
+| Chromium reports missing libraries | Run `uv run playwright install-deps chromium` on Debian or Ubuntu, or install them with your package manager |
+| No Facebook listings, or a yellow banner on the page | Run `uv run hunter login-facebook` again (step 6) |
+| The page doesn't open | Check that `uv run hunter serve` or the service is running: `systemctl --user status apartment-hunter` |
+| The service fails to start | Fix the paths in `deploy/apartment-hunter.service` (step 9), then read `journalctl --user -u apartment-hunter -n 50` |
+| `address already in use` on port 8765 | The service is already running. Stop it, or pass `--port` |
+| You want to start from zero | Stop the app, then delete `data/` for the listings, `browser-profile/` for the Facebook login, or both |
 
-## What is never committed
+## Files git ignores
 
-| Folder | Contains |
+| Folder | Contents |
 |---|---|
-| `data/` | The listings database (`hunter.db`) |
-| `browser-profile/` | Your Facebook session: **keep it private** |
-| `.venv/` | Python and libraries (rebuilt by `uv sync`) |
+| `data/` | The listings database, `hunter.db` |
+| `browser-profile/` | Your Facebook session. Keep it private. |
+| `.venv/` | Python and the libraries. `uv sync` rebuilds it. |
 
 ## Development
 
 ```bash
-uv run pytest -q              # tests (never touch the network)
+uv run pytest -q
 ```
 
-- Code: `src/hunter/` (scrapers in `scrapers/`, rules in `classify.py`, web page in `web/`)
-- Areas (search URLs, district names): `src/hunter/config.py`
-- Design: `docs/superpowers/specs/`. Plan: `docs/superpowers/plans/`.
+- Code is in `src/hunter/`. Scrapers are in `scrapers/`, classification rules in `classify.py`, and
+  the web page in `web/`.
+- Areas, with their search URLs and aliases, are in `src/hunter/config.py`.
+- `uv run hunter avito-anchors` prints the newest Avito listId per day from your database. Copy rows from
+  it into `_ID_ANCHORS` in `scrapers/avito.py` when Avito posting dates start to drift.
+- The design spec is in `docs/superpowers/specs/` and the plan in `docs/superpowers/plans/`.
