@@ -19,7 +19,6 @@
   <a class="skip-link" href="#grid">Skip to listings</a>
   <div class="app">
     <div class="frame">
-      <!-- ============================================================ rail: views -->
       <aside class="sidebar" id="sidebar" aria-label="Navigation">
         <header class="brand">
           <div class="brand-mark" aria-hidden="true">
@@ -71,8 +70,8 @@
             <span class="hint" id="hidden-total"></span>
           </div>
           <p class="group-note">Filtered out as noise. Open one to catch mistakes.</p>
-          <ul id="hidden-counts" class="hidden-list"></ul>
-          <button type="button" class="nav-row hidden-collapsed" id="hidden-collapsed" title="Hidden for you — open the sidebar to pick a category">
+          <ul id="hidden-counts" class="hidden-list" style="--hidden-rows: {{ hidden_kinds|length }}"></ul>
+          <button type="button" class="nav-row hidden-collapsed" id="hidden-collapsed" title="Hidden for you. Open the sidebar to pick a category.">
             <svg class="i" viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c5 0 9 5 9 7a9.6 9.6 0 0 1-2.4 3.4M6.6 6.6C4.4 8 3 10.6 3 12c0 2 4 7 9 7a9.3 9.3 0 0 0 5.4-1.6"/></svg>
             <span>Hidden for you</span><span class="n" id="hidden-collapsed-n"></span>
           </button>
@@ -88,7 +87,6 @@
       </aside>
       <div class="scrim" id="scrim" hidden></div>
 
-      <!-- ============================================================ stage -->
       <main class="main">
         <header class="page-head">
           <button class="obtn open-drawer" id="open-drawer" aria-controls="sidebar" aria-label="Open menu">
@@ -256,7 +254,7 @@
         </div>
         <div class="actions">
           <button type="button" class="act contact obtn sm" data-status="contacted" aria-pressed="false" aria-label="Contacted" title="Contacted"><svg class="i" viewBox="0 0 24 24"><path d="M5 4h3.5l1.7 4.3-2.2 1.4a11 11 0 0 0 6.3 6.3l1.4-2.2L20 15.5V19a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/></svg></button>
-          <button type="button" class="act nope obtn sm" data-status="not_interested" aria-pressed="false" aria-label="Not interested" title="Not interested — hide it"><svg class="i" viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c5 0 9 5 9 7a9.6 9.6 0 0 1-2.4 3.4M6.6 6.6C4.4 8 3 10.6 3 12c0 2 4 7 9 7a9.3 9.3 0 0 0 5.4-1.6"/></svg></button>
+          <button type="button" class="act nope obtn sm" data-status="not_interested" aria-pressed="false" aria-label="Not interested" title="Not interested, hide it"><svg class="i" viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c5 0 9 5 9 7a9.6 9.6 0 0 1-2.4 3.4M6.6 6.6C4.4 8 3 10.6 3 12c0 2 4 7 9 7a9.3 9.3 0 0 0 5.4-1.6"/></svg></button>
           <button type="button" class="tool add-note"><svg class="i" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg><span>Add note</span></button>
           <div class="menu-wrap">
             <button type="button" class="obtn sm menu-btn" aria-haspopup="menu" aria-label="Wrong category?" title="Wrong category?">
@@ -268,7 +266,7 @@
     </article>
   </template>
 
-  <script>window.HUNTER = {{ {"area": area.slug, "areaLabel": area.label, "areas": areas | map(attribute="slug") | list} | tojson }};</script>
+  <script>window.HUNTER = {{ {"area": area.slug, "areaLabel": area.label, "areas": areas | map(attribute="slug") | list, "amenityLabels": amenity_labels} | tojson }};</script>
   <script src="/static/app.js?v={{ version }}" defer></script>
 </body>
 </html>

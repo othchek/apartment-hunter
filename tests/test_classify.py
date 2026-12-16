@@ -19,7 +19,6 @@ def L(title, price=None, description=None, period=None, property_type=None):
 
 
 CASES = [
-    # --- monthly rentals: French ---
     ("Appartement 2 chambres à louer Sala Al Jadida", 4500, None, "rental_monthly"),
     ("Appartement à louer", 3800, None, "rental_monthly"),
     ("Location appartement 3 pièces", None, "Loyer 4000 dh par mois", "rental_monthly"),
@@ -32,22 +31,18 @@ CASES = [
     ("Étage de villa à louer Sala Al Jadida", 5000, None, "rental_monthly"),
     ("Studio meublé", 2500, "Disponible, 2500dh/mois", "rental_monthly"),
     ("APPARTEMENT A LOUER", None, "prix 5 000 DH / mois", "rental_monthly"),
-    ("Appartement", 4500, None, "rental_monthly"),  # price alone fits monthly band
+    ("Appartement", 4500, None, "rental_monthly"),
     ("Appartement", 3000, None, "rental_monthly"),
     ("Appartement 2 chambres", 4500, None, "rental_monthly"),
     ("Appartement vide", 4000, None, "rental_monthly"),
-    # --- monthly rentals: English ---
     ("2 bedroom flat for rent", 5000, None, "rental_monthly"),
-    # --- monthly rentals: Arabic script ---
     ("شقة للكراء بسلا الجديدة", 3500, None, "rental_monthly"),
     ("شقة للإيجار", None, "الثمن 4000 درهم شهريا", "rental_monthly"),
     ("شقة مفروشة للكراء", 5000, None, "rental_monthly"),
-    # --- monthly rentals: Darija in Latin script ---
     ("Appart lil kra 3 bit", None, None, "rental_monthly"),
     ("chqa lkra f sala jadida", None, None, "rental_monthly"),
     ("Che9a lil kra 2 bit w salon", 3000, None, "rental_monthly"),
     ("appartement l kra", None, "4500dh f chhar", "rental_monthly"),
-    # --- sales ---
     ("Appartement à louer", 950000, None, "sale"),
     ("Appartement à vendre 85 millions", None, None, "sale"),
     ("Appartement à vendre", None, None, "sale"),
@@ -58,29 +53,25 @@ CASES = [
     ("Apartment for sale", None, None, "sale"),
     ("Appartement", 620000, None, "sale"),
     ("شقة", None, "الثمن 70 مليون", "sale"),
-    # --- short-term / daily ---
     ("Appartement meublé 350 dh la nuit", 350, None, "short_term"),
     ("Location vacances appart", None, None, "short_term"),
     ("Appartement à louer par jour", 400, None, "short_term"),
-    ("Appartement meublé à louer", 500, None, "short_term"),  # nightly-sized price, no "mois"
+    ("Appartement meublé à louer", 500, None, "short_term"),
     ("Appartement courte durée", None, None, "short_term"),
     ("Appartement meublé pour weekend", None, None, "short_term"),
     ("شقة مفروشة للكراء لليلة", 300, None, "short_term"),
     ("Appart meublé lil kra bel youm", None, None, "short_term"),
-    # --- rooms / colocation ---
     ("Chambre en colocation pour étudiante", 1200, None, "room_or_shared"),
     ("Chambre meublée à louer", 1500, None, "room_or_shared"),
     ("Chambre dans un appartement à louer", 1800, None, "room_or_shared"),
     ("Coloc Sala Al Jadida", 1300, None, "room_or_shared"),
     ("غرفة للكراء", 1000, None, "room_or_shared"),
     ("bit lil kra l talib", 900, None, "room_or_shared"),
-    # --- houses / villas ---
     ("Villa à louer Sala Al Jadida", 12000, None, "house_villa"),
     ("Maison à louer", 5000, None, "house_villa"),
     ("فيلا للكراء", 15000, None, "house_villa"),
     ("Dar lil kra f Sala Jadida", 3000, None, "house_villa"),
     ("دار للكراء", 2500, None, "house_villa"),
-    # --- unknown ---
     ("Appartement", None, None, "unknown"),
     ("Appartement Sala Al Jadida", 60000, None, "unknown"),
 ]
@@ -102,7 +93,6 @@ def test_day_period_from_source_is_short_term():
 
 
 def test_month_period_overrides_nightly_sized_price():
-    # a cheap studio explicitly priced per month is still a monthly rental
     assert classify(L("Studio", 1400, period="month")).category == "rental_monthly"
 
 
@@ -125,13 +115,10 @@ def test_millions_reason_shows_converted_amount():
 
 
 def test_daily_and_monthly_both_offered_stays_visible():
-    # "par jour ou par mois" — don't silently drop a possible monthly rental
     c = classify(L("Appartement meublé à louer par jour ou par mois", 6000))
     assert c.category == "rental_monthly"
     assert any("short" in r.lower() or "jour" in r.lower() for r in c.reasons)
 
-
-# --- normalize ---
 
 def test_normalize_strips_accents_and_case():
     assert normalize("  Appartement  À   LOUER Sala Éte ") == "appartement a louer sala ete"
@@ -141,8 +128,6 @@ def test_normalize_keeps_arabic_and_unifies_alef():
     assert normalize("شقة للإيجار") == "شقة للايجار"
     assert normalize("أَهلاً") == "اهلا"
 
-
-# --- extract_price_hint ---
 
 @pytest.mark.parametrize(
     "text,expected",
@@ -169,21 +154,19 @@ def test_extract_price_hint(text, expected):
     assert extract_price_hint(text) == expected
 
 
-# --- final-review regressions -------------------------------------------------
-
 @pytest.mark.parametrize(
     "description",
     [
-        "Ensoleillé toute la journée, 3 chambres",          # C1: everyday phrases are not short-term signals
+        "Ensoleillé toute la journée, 3 chambres",
         "Visite possible le week-end",
         "Endroit calme la nuit",
         "Sécurité 24h/24, gardien la nuit",
         "idéal pour les vacances scolaires",
         "خدمة يومية",
         "Gardien b nhar",
-        "Femme de ménage disponible 100 dh par jour",       # C2: a per-day amount about something else
+        "Femme de ménage disponible 100 dh par jour",
         "Parking 20dh/jour à côté",
-        "Pas pour la location courte durée",                # I2: negations
+        "Pas pour la location courte durée",
         "pas pour airbnb",
         "Interdit pour airbnb",
         "ne convient pas pour colocation",
@@ -200,21 +183,21 @@ def test_real_monthly_rental_not_hidden_by_description(description):
 @pytest.mark.parametrize(
     "title,price,description,expected",
     [
-        ("Appartement à vendre non meublé", None, None, "sale"),                # I2: "non" after keyword ≠ negation
+        ("Appartement à vendre non meublé", None, None, "sale"),
         ("Appartement à vendre non loin de la plage", None, None, "sale"),
         ("Colocation non fumeur", 1500, None, "room_or_shared"),
         ("Location vacances non meublée", None, None, "short_term"),
-        ("Appartement à louer", None, "Syndic 200dh. Loyer 4000dh", "rental_monthly"),   # I1
+        ("Appartement à louer", None, "Syndic 200dh. Loyer 4000dh", "rental_monthly"),
         ("Appartement à louer", None, "Prix 3,500 DH", "rental_monthly"),
-        ("Appartement à louer", None, "à titre indicatif, 3 chambres", "rental_monthly"),  # I3
+        ("Appartement à louer", None, "à titre indicatif, 3 chambres", "rental_monthly"),
         ("Appartement à louer, immeuble titré", None, None, "rental_monthly"),
         ("Appartement à louer", None, "Proche du centre de vente", "rental_monthly"),
         ("Vente appartement Sala Al Jadida", None, None, "sale"),
-        ("Chambre + salon à louer", 2500, None, "rental_monthly"),             # I4
+        ("Chambre + salon à louer", 2500, None, "rental_monthly"),
         ("Chambre salon cuisine à louer", 1800, None, "rental_monthly"),
-        ("Logement social 14 millions", None, None, "sale"),                    # I5
+        ("Logement social 14 millions", None, None, "sale"),
         ("Appartement à louer", 140000, None, "sale"),
-        ("Studio à louer", 1400, None, "unknown"),                              # between nightly and monthly bands
+        ("Studio à louer", 1400, None, "unknown"),
         ("Appartement meublé pour weekend", None, None, "short_term"),
         ("Location courte durée", 4000, None, "short_term"),
     ],
@@ -245,9 +228,6 @@ def test_bogus_tiny_source_price_falls_back_to_text_millions():
 def test_extract_price_hint_review_cases(text, expected):
     assert extract_price_hint(text) == expected
 
-
-
-# --- live-run fixes (supervisor fix 1) ------------------------------------------
 
 UIR = ("Bel appartement de 2 chambres entièrement meublé, salon, cuisine équipée, à 5 min de l'UIR et de "
        "Technopolis. Parfait pour étudiants ou jeunes professionnels, possibilité colocataires.")
@@ -290,8 +270,6 @@ def test_long_and_short_term_offer_without_price_stays_rental():
                    "Courte durée : 8 500 DH/mois. Longue durée : 7 500 DH/mois"))
     assert c.category == "rental_monthly", c.reasons
 
-
-# --- wanted ads (supervisor ruling 2) -------------------------------------------
 
 @pytest.mark.parametrize(
     "title,description",
@@ -348,13 +326,12 @@ def test_offer_mentioning_budget_word_is_not_wanted():
     assert c.category == "rental_monthly", c.reasons
 
 
-# --- live Facebook run (supervisor fix 2) ---------------------------------------
+AREA_WITHOUT_RULES = "test-anywhere"
+
 
 def FB(title, price=None, description=None, property_type=None):
-    # These cases test wording/price rules on real Facebook titles (some from Rabat); an
-    # unconfigured area slug keeps the out-of-area check out of the way.
     l = L(title, price, description, property_type=property_type)
-    l.source, l.area = "facebook", "test-anywhere"
+    l.source, l.area = "facebook", AREA_WITHOUT_RULES
     return l
 
 
@@ -411,8 +388,6 @@ def test_rahn_is_unknown_with_reason():
 
 
 def test_explicit_monthly_wording_with_tiny_price_is_bad_price():
-    # user decision 2026-11-11: listings priced under 1 000 MAD are hidden as unrealistic,
-    # even with monthly wording (it's not short_term either)
     c = classify(FB("شقق مفروشة للكراء الشهري بسلا - القرية قرب مستشفى مولاي عبد", 200))
     assert c.category == "bad_price", c.reasons
 
@@ -453,9 +428,9 @@ def test_f3_is_an_apartment_not_a_riad():
         ("استوديو للكراء", None, 0),
         ("Location garçonnière", None, 0),
         ("Appartement F3 à louer", None, 2),
-        ("Studio à louer", 1, None),          # source already knows → no hint needed
+        ("Studio à louer", 1, None),
         ("Appartement à louer", None, None),
-        ("Apparemments neufs f2 f3 a louer", None, None),   # ambiguous
+        ("Apparemments neufs f2 f3 a louer", None, None),
     ],
 )
 def test_rooms_hint(title, bedrooms, expected):
@@ -468,8 +443,6 @@ def test_studio_reason_mentions_zero_bedrooms():
     c = classify(FB("Studio à louer à côté de i9amat Assabah", 3000))
     assert any("0 bedrooms" in r for r in c.reasons)
 
-
-# --- out of area (supervisor fix 4: Sala Al Jadida only) -------------------------
 
 def AT(title, description=None, city=None, hood=None, source="facebook", price=4500):
     l = L(title, price, description)
@@ -492,7 +465,6 @@ def AT(title, description=None, city=None, hood=None, source="facebook", price=4
         ("Appartement à louer", "Situé à Sidi Moussa, Salé", "Salé", None, "Sidi Moussa"),
         ("شقق مفروشة للكراء بسلا - القرية", None, "Salé", None, "Karia"),
         ("Appartement à louer Bab Lamrissa", None, None, None, "Bab Lamrissa"),
-        # no city field, but the text clearly names another city
         ("Appartement à louer à Rabat Agdal", None, None, None, "Rabat"),
         # Avito search-sector neighbourhood, but the text clearly says another city
         ("Appartement à louer à Kénitra centre", None, "Salé", "Sala El Jadida", "Kenitra"),
@@ -508,19 +480,19 @@ def test_out_of_area(title, description, city, hood, where):
 @pytest.mark.parametrize(
     "title,description,city,hood,source",
     [
-        ("Appartement à louer", None, "Salé", None, "facebook"),                       # Salé, no district: unknown → keep
-        ("Appartement à louer", None, None, None, "facebook"),                         # no location at all
-        ("Appartement à louer Sala Al Jadida", None, "Rabat", None, "facebook"),       # alias in title wins over city
+        ("Appartement à louer", None, "Salé", None, "facebook"),
+        ("Appartement à louer", None, None, None, "facebook"),
+        ("Appartement à louer Sala Al Jadida", None, "Rabat", None, "facebook"),
         ("Appartement meublé Rabat Salé al jadida", None, "Rabat", None, "facebook"),
         ("شقة للكراء سلا الجديدة", None, "Rabat", None, "facebook"),
         ("Appartement à louer", "Résidence à Sala El Jadida, proche Tabriquet", "Salé", None, "facebook"),
-        ("Appartement à louer", None, "Rabat", "Sala El Jadida", "facebook"),          # neighbourhood alias
+        ("Appartement à louer", None, "Rabat", "Sala El Jadida", "facebook"),
         ("Appartement à louer", "À 15 min de Rabat, proche tramway", "Salé", "Sala El Jadida", "avito"),
         ("Appartement à louer", "Proche de la gare de Tabriquet", "Salé", "Sala El Jadida", "avito"),
         ("Appartement à louer près de Technopolis", None, "Salé", "Sala El Jadida", "avito"),
-        ("Appartement à louer Hay Karima", None, "Salé", None, "facebook"),           # neutral districts
+        ("Appartement à louer Hay Karima", None, "Salé", None, "facebook"),
         ("Appartement à louer Hay Rahma", None, "Salé", None, "facebook"),
-        ("Appartement à louer salajadida", None, "Rabat", None, "facebook"),           # glued spelling
+        ("Appartement à louer salajadida", None, "Rabat", None, "facebook"),
         ("Appartement à louer Sala la Nouvelle", None, "Rabat", None, "facebook"),
     ],
 )
@@ -564,8 +536,6 @@ def test_besoin_d_un_appartement_is_wanted():
     assert c.category == "wanted", c.reasons
 
 
-# --- supervisor final review (fix 5) ---------------------------------------------
-
 @pytest.mark.parametrize(
     "title,price,description",
     [
@@ -593,15 +563,13 @@ def test_titre_foncier_alone_still_sale():
         ("caution 7000 dh, loyer 3500", (3500, None)),
         ("Avance 2 mois 9000 dh. Prix 4500 dh", (4500, None)),
         ("Loyer: 5000", (5000, None)),
-        ("350 dh la nuit", (350, "day")),                       # unchanged: a real nightly price
+        ("350 dh la nuit", (350, "day")),
         ("Loyer 4000 dh par mois, ménage 100 dh par jour", (4000, "month")),
     ],
 )
 def test_review5_price_hint(text, expected):
     assert extract_price_hint(text) == expected
 
-
-# --- Kénitra (whole-city area, supervisor fix 7) ----------------------------------
 
 def KT(title, description=None, city="Kénitra", hood=None, source="facebook", price=4000):
     l = AT(title, description, city, hood, source, price)
@@ -619,9 +587,9 @@ def KT(title, description=None, city="Kénitra", hood=None, source="facebook", p
         ("Appartement à louer Val Fleuri", None, "Kénitra", None),
         ("Appartement à louer quartier Mimosas", None, "Kénitra", None),
         ("Appartement à louer La Cigogne", None, None, None),
-        ("Appartement à louer", None, "Kénitra", None),                    # whole city: no district needed
-        ("Appartement à louer", None, None, None),                         # unknown location: keep
-        ("Appartement à louer à Kénitra", None, "Rabat", None),           # alias wins over city field
+        ("Appartement à louer", None, "Kénitra", None),
+        ("Appartement à louer", None, None, None),
+        ("Appartement à louer à Kénitra", None, "Rabat", None),
         ("Appartement à louer", "À 30 min de Rabat, proche autoroute", "Kénitra", None),
         ("Appartement à louer Maamora", "Proche de la gare Kénitra ville", None, None),
     ],
@@ -668,16 +636,13 @@ def test_sala_row_unchanged_by_kenitra():
 
 @pytest.mark.parametrize("title", ["شقة الضحى طريق القنيطرة", "Appartement à louer route de Kénitra"])
 def test_road_named_after_a_city_is_not_that_city(title):
-    # "طريق القنيطرة" / "route de Kénitra" is a road in Salé, not a location in Kénitra
     assert classify(AT(title, None, "Salé")).category != "out_of_area"
 
-
-# --- other Moroccan cities named in the text (whole-city areas) ---------------------
 
 @pytest.mark.parametrize(
     "title,where",
     [
-        ("شقة مفرشة للكراء بتجزئة الكولف بطنجة", "Tanger"),        # live Kénitra miss (city field says Kenitra)
+        ("شقة مفرشة للكراء بتجزئة الكولف بطنجة", "Tanger"),
         ("Appartement à louer à Tanger Malabata", "Tanger"),
         ("Appartement meublé Casablanca Maarif", "Casablanca"),
         ("شقة للكراء بالدار البيضاء", "Casablanca"),
@@ -711,11 +676,11 @@ def test_kenitra_text_naming_another_city(title, where):
 @pytest.mark.parametrize(
     "title",
     [
-        "شقة للكراء في الإقامة الجديدة بالقنيطرة",   # "the new residence" + alias
-        "شقة للكراء في الإقامة الجديدة",            # الجديدة as an adjective, no city
+        "شقة للكراء في الإقامة الجديدة بالقنيطرة",
+        "شقة للكراء في الإقامة الجديدة",
         "شقة جديدة للكراء",
-        "Appartement à louer, 2h de Casablanca",       # distance, not location
-        "Appartement à louer Kénitra, ancien de Fès",  # alias wins
+        "Appartement à louer, 2h de Casablanca",
+        "Appartement à louer Kénitra, ancien de Fès",
         "Appartement à louer près de la route de Tanger",
     ],
 )
@@ -730,13 +695,10 @@ def test_sala_area_unchanged_by_new_cities():
 
 
 def test_el_jadida_is_ambiguous_inside_sala_el_jadida():
-    # live rows #115/#120: Avito sector Sala El Jadida, "résidence Romana" (in Sala Al Jadida) —
-    # locals shorten Sala El Jadida to "El Jadida", so in this area the city name proves nothing
     c = classify(AT("Appartement deux chambres salon à vendre El Jadida",
                     "Appartement deux chambres salon à vendre El Jadida\nrésidence Romana", "Salé", "Sala El Jadida",
                     "avito", 6300))
     assert c.category != "out_of_area", c.reasons
-    # …but from Kénitra it is still another city
     assert classify(KT("Appartement deux chambres salon à vendre El Jadida", None, "Kenitra")).category == "out_of_area"
 
 
@@ -763,8 +725,6 @@ def test_low_field_price_but_real_rent_in_text_is_kept():
     assert c.category == "rental_monthly"
 
 
-# --- Rabat (whole-city area, supervisor fix 8) ------------------------------------
-
 def RT(title, description=None, city="Rabat", hood=None, source="facebook", price=6000):
     l = AT(title, description, city, hood, source, price)
     l.area = "rabat"
@@ -775,9 +735,9 @@ def RT(title, description=None, city="Rabat", hood=None, source="facebook", pric
     "title,description,city,hood",
     [
         ("Appartement à louer Agdal", None, "Rabat", None),
-        ("Appartement à louer agdal", None, None, None),                   # district alone, no city field
+        ("Appartement à louer agdal", None, None, None),
         ("شقة للكراء حي الرياض", None, None, None),
-        ("Appartement à louer Hay Riad", None, "Témara", None),           # district beats a wrong city field
+        ("Appartement à louer Hay Riad", None, "Témara", None),
         ("Appartement à louer Souissi", None, None, None),
         ("Appartement à louer Hay Nahda", None, None, None),
         ("Appartement à louer Takaddoum", None, None, None),
@@ -788,10 +748,10 @@ def RT(title, description=None, city="Rabat", hood=None, source="facebook", pric
         ("Appartement à louer Yacoub El Mansour", None, None, None),
         ("Appartement à louer quartier Hassan", None, None, None),
         ("Appartement à louer quartier de l'Océan", None, None, None),
-        ("Appartement à louer", None, "Rabat", None),                     # whole city: no district needed
-        ("Appartement à louer", None, None, None),                        # unknown location: keep
+        ("Appartement à louer", None, "Rabat", None),
+        ("Appartement à louer", None, None, None),
         ("Appartement à louer", None, "Rabat", "Agdal"),
-        ("Appartement à louer à Rabat", None, "Salé", None),              # alias wins over city field
+        ("Appartement à louer à Rabat", None, "Salé", None),
         ("شقة للكراء بالرباط", None, None, None),
         ("Appartement à louer Rabat centre", "À 10 min de Salé, proche tram", "Rabat", None),
         ("Appartement à louer Agdal", "Accès rapide à l'autoroute de Casablanca", "Rabat", None),
@@ -831,7 +791,6 @@ def test_rabat_sala_reason_names_the_sale_district():
     assert c.reasons[0] == "Located in Salé (Sala Al Jadida), outside Rabat city", c.reasons
 
 
-# Trap: proximity to Rabat is not a location in Rabat
 @pytest.mark.parametrize(
     "title,description,city,where",
     [
@@ -848,7 +807,6 @@ def test_rabat_proximity_is_not_rabat(title, description, city, where):
     assert where in c.reasons[0], c.reasons
 
 
-# Trap: the region name and places named after Rabat are not Rabat
 @pytest.mark.parametrize(
     "description",
     [
@@ -865,7 +823,6 @@ def test_rabat_region_and_institutions_are_not_rabat(description):
 
 
 def test_rabat_own_city_never_hides_a_rabat_listing():
-    # home-city skip: "Rabat" in OTHER_CITIES never fires for the Rabat area
     for title in ["Appartement à louer Rabat Agdal", "Appartement à louer médina Rabat", "Appartement à louer"]:
         c = classify(RT(title, None, "Rabat"))
         assert c.category == "rental_monthly", (title, c.reasons)
@@ -875,14 +832,13 @@ def test_rabat_own_city_never_hides_a_rabat_listing():
 @pytest.mark.parametrize(
     "title",
     [
-        "Appartement à louer, Hassan II",                       # avenue Hassan II exists in every city
-        "Appartement à louer, contact Hassan",                  # a person's name
-        "Appartement à louer, vue sur l'océan",                 # not the Océan district
+        "Appartement à louer, Hassan II",
+        "Appartement à louer, contact Hassan",
+        "Appartement à louer, vue sur l'océan",
         "Appartement à louer médina de Salé",
     ],
 )
 def test_rabat_ambiguous_district_words_are_not_evidence(title):
-    # in a Salé listing these words must not pull it into Rabat
     c = classify(RT(title, None, "Salé"))
     assert c.category == "out_of_area", c.reasons
 
@@ -893,7 +849,6 @@ def test_rabat_agdal_of_another_city_is_not_rabat():
 
 
 def test_sala_and_kenitra_unchanged_by_rabat():
-    # Sala row saying Rabat → still out; Sala proximity to Rabat → still in
     c = classify(AT("Appartement à louer à Rabat Agdal", None, None))
     assert c.category == "out_of_area" and c.reasons[0].startswith("Located in Rabat (Agdal), not Sala Al Jadida")
     assert classify(AT("Appartement à louer", "À 15 min de Rabat, proche tramway", "Salé", "Sala El Jadida",
@@ -905,9 +860,7 @@ def test_sala_and_kenitra_unchanged_by_rabat():
 @pytest.mark.parametrize(
     "title,description,where",
     [
-        # live Sala row #204 seen from Rabat: "rabat" inside a web address is not the city
         ("Appartement neuf à louer à Salé Al Jadida", "Site web : www.fifthavrabat.ma", "Salé"),
-        # live Sala row #118: "Résidence Agdal" is a residence name in Sala Al Jadida, not the district
         ("Appartement à louer 67 m² à Salé", "Appartement à Sala El Jadida, Résidence Agdal", "Salé"),
     ],
 )
@@ -916,8 +869,6 @@ def test_rabat_live_traps(title, description, where):
     assert c.category == "out_of_area", c.reasons
     assert where in c.reasons[0], c.reasons
 
-
-# --- Témara (whole-city area, supervisor fix 9) -----------------------------------
 
 def TT(title, description=None, city="Témara", hood=None, source="facebook", price=4000):
     l = AT(title, description, city, hood, source, price)
@@ -929,25 +880,24 @@ def TT(title, description=None, city="Témara", hood=None, source="facebook", pr
     "title,description,city,hood",
     [
         ("Appartement à louer Massira", None, "Témara", None),
-        ("Appartement à louer Massira 2", None, None, None),             # district alone, no city field
-        ("Appartement à louer Massira III", None, "Rabat", None),        # district beats a wrong city field
+        ("Appartement à louer Massira 2", None, None, None),
+        ("Appartement à louer Massira III", None, "Rabat", None),
         ("شقة للكراء حي المسيرة", None, None, None),
-        ("Appartement à louer Massira 1", None, "Rabat", None),          # numbered sectors are Témara's
+        ("Appartement à louer Massira 1", None, "Rabat", None),
         ("Appartement à louer Wifak", None, None, None),
         ("شقة للكراء حي الوفاق", None, None, None),
         ("Appartement à louer Guich Oudaya", None, None, None),
         ("Appartement à louer Guich Loudaya", None, None, None),
         ("Appartement à louer Oulad Mtaa", None, None, None),
         ("Appartement à louer Hay Maghrib Arabi", None, None, None),
-        ("Appartement à louer", None, "Témara", None),                  # whole city: no district needed
-        ("Appartement à louer", None, "Temara", None),                  # home-city skip, unaccented city field
-        ("Appartement à louer", None, None, None),                      # unknown location: keep
+        ("Appartement à louer", None, "Témara", None),
+        ("Appartement à louer", None, "Temara", None),
+        ("Appartement à louer", None, None, None),
         ("Appartement à louer", None, "Témara", "Massira"),
-        ("Appartement à louer à Témara", None, "Rabat", None),          # alias wins over city field
+        ("Appartement à louer à Témara", None, "Rabat", None),
         ("Appartement à louer Tmara", None, None, None),
         ("شقة للكراء بتمارة", None, None, None),
-        ("Appartement à louer Hay Nahda", None, "Témara", None),        # Hay Nahda: in both cities → neutral
-        # proximity the other way: Rabat and its districts as landmarks keep a Témara ad in Témara
+        ("Appartement à louer Hay Nahda", None, "Témara", None),
         ("Appartement à louer", "À 10 min de Rabat, résidence fermée", "Témara", None),
         ("Appartement à louer", "Proche Hay Riad et de l'autoroute", "Témara", None),
         ("شقة للكراء قرب الرباط", None, "Témara", None),
@@ -988,7 +938,6 @@ def test_temara_reason_wording():
     assert c.reasons[0] == "Located in Rabat (Hay Riad), outside Témara city", c.reasons
 
 
-# Trap: Témara itself is a landmark for Harhoura / Skhirat / Ain Atiq ads
 @pytest.mark.parametrize(
     "title,description,city,where",
     [
@@ -996,7 +945,6 @@ def test_temara_reason_wording():
         ("Appartement à louer Skhirat", "Proche de Témara centre", None, "Skhirat"),
         ("شقة للكراء بالصخيرات قرب تمارة", None, None, "Skhirat"),
         ("Appartement à louer", "À 5 min de Témara", "Rabat", "Rabat"),
-        # the prefecture "Skhirat-Témara" names no particular town
         ("Appartement à louer", "Préfecture de Skhirat-Témara", "Rabat", "Rabat"),
     ],
 )
@@ -1009,24 +957,21 @@ def test_temara_proximity_is_not_temara(title, description, city, where):
 @pytest.mark.parametrize(
     "title",
     [
-        "Appartement à louer avenue Al Massira",          # streets named Massira exist in every city
+        "Appartement à louer avenue Al Massira",
         "Appartement à louer, boulevard Massira Al Khadra",
         "Appartement à louer, rue Wifak",
     ],
 )
 def test_temara_street_names_are_not_districts(title):
-    # in a Rabat listing these words must not pull it into Témara
     assert classify(TT(title, None, "Rabat")).category == "out_of_area"
 
 
 def test_temara_hay_nahda_is_neutral():
-    # Rabat and Témara both have a Hay Nahda: the city field decides
     assert classify(TT("Appartement à louer Hay Nahda", None, "Rabat")).category == "out_of_area"
     assert classify(TT("Appartement à louer Hay Nahda", None, None)).category == "rental_monthly"
 
 
 def test_other_areas_unchanged_by_temara():
-    # Massira stays neutral for Rabat; a Rabat row saying Témara is still out
     assert classify(RT("Appartement à louer Massira", None, "Rabat")).category == "rental_monthly"
     assert classify(RT("Appartement à louer Massira", None, None)).category == "rental_monthly"
     c = classify(RT("Appartement à louer Témara", None, "Rabat"))
@@ -1043,7 +988,6 @@ def test_other_areas_unchanged_by_temara():
         ("Rabat, quartier Al Massira", "Appartement à louer pour célibataires", "Rabat", "Massira"),
         ("Appartements meublés et vides à louer", None, "Rabat", "Guich Oudaya"),
         ("Studio à louer", "Studio en bon état à Guich Oudaya, Rabat", "Rabat", "Guich Oudaya"),
-        # live Rabat rows #908/#915: Témara as a landmark ("entre … et la station balnéaire de Témara")
         ("Appartement meublé à louer 97 m² à Rabat",
          "Hay Riad, entre le centre ville et la station balnéaire de Témara, à Rabat", "Rabat", "Hay Riad"),
         ("Appartement à louer", "À deux pas de la plage de Témara", "Rabat", None),
@@ -1060,8 +1004,6 @@ def test_temara_shared_names_without_other_evidence_stay_in(title, city):
     assert classify(TT(title, None, city)).category == "rental_monthly"
 
 
-# --- neighbourhood field as "out" evidence (supervisor fix 10) ---------------------
-
 def test_temara_harhoura_neighbourhood_is_out():
     # Avito files Harhoura as a neighbourhood of Témara
     c = classify(TT("Appartement 3 chambres à louer", None, "Temara", "Harhoura", "avito"))
@@ -1073,8 +1015,8 @@ def test_temara_harhoura_neighbourhood_is_out():
     "title,description,hood",
     [
         ("Appartement 3 chambres à louer", None, "Wifak"),
-        ("Appartement à louer Témara, Massira 2", None, "Harhoura"),      # alias in the text wins
-        ("Appartement à louer Massira 2", None, "Harhoura"),              # inside district in the text wins
+        ("Appartement à louer Témara, Massira 2", None, "Harhoura"),
+        ("Appartement à louer Massira 2", None, "Harhoura"),
         ("Appartement à louer", None, "Autre secteur"),
     ],
 )
@@ -1104,8 +1046,6 @@ def test_bab_fes_is_a_district_not_the_city_of_fes(title, hood):
     assert classify(KT(title, None, "Kénitra", hood, "avito")).category == "rental_monthly"
 
 
-# --- user decisions on fix 9/10 (supervisor fix 11) --------------------------------
-
 @pytest.mark.parametrize(
     "title,description,city,where",
     [
@@ -1125,13 +1065,13 @@ def test_rabat_knows_temara_districts(title, description, city, where):
 @pytest.mark.parametrize(
     "title,description,city,hood",
     [
-        ("Appartement à louer", "À 5 min de Wifak", "Rabat", None),              # proximity
+        ("Appartement à louer", "À 5 min de Wifak", "Rabat", None),
         ("Appartement à louer Hay Riad", "Proche Oulad Mtaa", "Rabat", None),
-        ("Appartement à louer Massira", None, "Rabat", "Massira"),              # bare Massira stays neutral
+        ("Appartement à louer Massira", None, "Rabat", "Massira"),
         ("Appartement à louer Guich Oudaya", None, "Rabat", "Guich Oudaya"),
         ("Appartement à louer Hay Nahda", None, "Rabat", None),
-        ("Appartement à louer avenue Al Massira", None, "Rabat", None),         # street name
-        ("Appartement à louer Agdal", "Wifak", "Rabat", None),                  # Rabat district wins
+        ("Appartement à louer avenue Al Massira", None, "Rabat", None),
+        ("Appartement à louer Agdal", "Wifak", "Rabat", None),
     ],
 )
 def test_rabat_temara_district_traps(title, description, city, hood):

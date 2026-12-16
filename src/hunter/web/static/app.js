@@ -1,4 +1,3 @@
-/* Apartment Hunter — page logic. Vanilla JS, no build step. */
 (() => {
   "use strict";
 
@@ -34,23 +33,18 @@
   const HIDDEN_CATEGORIES = ["sale", "short_term", "room_or_shared", "house_villa", "wanted", "not_apartment", "out_of_area", "bad_price"];
   const DEFAULTS = { area: DEFAULT_AREA, min_rooms: "2", sources: "avito,facebook", show: "visible" };
   const FIELDS = ["min_price", "max_price", "min_rooms", "min_surface", "furnished", "neighbourhood", "sources", "posted_within_days", "show", "user_status", "area"];
-  const NOT_FILTERS = ["show", "user_status", "area"];  // view state, not sidebar filters
+  const VIEW_FIELDS = ["show", "user_status", "area"];
   const SORTS = ["price_asc", "price_desc"];
   const MY_LABELS = { favourite: "Favourites", contacted: "Contacted" };
   const STATUS_LABELS = { favourite: "Favourite", contacted: "Contacted", not_interested: "Not interested" };
-  // models.AMENITIES, in that order
-  const AMENITY_LABELS = {
-    parking: "Parking", elevator: "Lift", airconditioner: "Air con", heater: "Heating", balcony: "Balcony",
-    terrace: "Terrace", security: "Security", janitor: "Concierge", furnished_kitchen: "Fitted kitchen",
-  };
+  const AMENITY_LABELS = window.HUNTER?.amenityLabels || {};
 
-  // ------------------------------------------------------------------ state
   const state = {};
   function readUrl() {
     const q = new URLSearchParams(location.search);
     for (const f of FIELDS) state[f] = q.get(f) ?? DEFAULTS[f] ?? "";
-    state.drops = q.get("drops") === "1";  // client-side quick filter, never sent to the API
-    state.sort = SORTS.includes(q.get("sort")) ? q.get("sort") : "";  // client-side too; "" = newest first
+    state.drops = q.get("drops") === "1";
+    state.sort = SORTS.includes(q.get("sort")) ? q.get("sort") : "";
   }
   function writeUrl() {
     const q = new URLSearchParams();
@@ -73,9 +67,8 @@
     return q;
   }
   const activeFilterCount = () =>
-    FIELDS.filter((f) => !NOT_FILTERS.includes(f) && (state[f] ?? "") !== (DEFAULTS[f] ?? "")).length;
+    FIELDS.filter((f) => !VIEW_FIELDS.includes(f) && (state[f] ?? "") !== (DEFAULTS[f] ?? "")).length;
 
-  // ------------------------------------------------------------------ formatting
   const nf = new Intl.NumberFormat("fr-FR");
   const fmtMAD = (n) => nf.format(n).replace(/ | /g, " ");
   const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
@@ -87,7 +80,6 @@
     for (const [lim, unit, div] of steps) if (s < lim) return rtf.format(-Math.floor(s / (div || 1)), unit);
     return "";
   }
-  // the label above the big price on the photo
   const PER_LABELS = { "/ month": "Monthly rent", "/ night": "Per night", "/ week": "Per week", "": "Price" };
   function priceParts(l) {
     const fromText = l.price_mad == null && l.price_hint_mad != null;
@@ -102,7 +94,6 @@
     return [`${fromText ? "≈ " : ""}${fmtMAD(amount)} MAD`, per, fromText];
   }
 
-  // ------------------------------------------------------------------ filters UI
   const form = $("#filters");
   function syncForm() {
     for (const name of ["min_price", "max_price", "min_surface", "posted_within_days"]) form.elements[name].value = state[name] || "";
@@ -136,7 +127,7 @@
   $("#sort").addEventListener("change", (e) => {
     state.sort = e.target.value;
     writeUrl();
-    if (lastData) render(lastData);  // no refetch needed
+    if (lastData) render(lastData);
   });
   for (const seg of $$(".segmented", form)) {
     seg.addEventListener("click", (e) => {
@@ -165,15 +156,14 @@
   });
   $("#hoods-clear").addEventListener("click", () => { state.neighbourhood = ""; changed(); });
   function resetFilters() {
-    for (const f of FIELDS) if (!NOT_FILTERS.includes(f)) state[f] = DEFAULTS[f] ?? "";
-    state.sort = "";  // it sits in the filter panel, so "Reset filters" resets it too
+    for (const f of FIELDS) if (!VIEW_FIELDS.includes(f)) state[f] = DEFAULTS[f] ?? "";
+    state.sort = "";
     changed();
   }
   $("#reset").addEventListener("click", resetFilters);
   $("#empty-reset").addEventListener("click", resetFilters);
   $("#back-to-visible").addEventListener("click", () => { state.show = "visible"; state.user_status = ""; changed(); });
 
-  // Area switch: neighbourhoods differ per area, so the neighbourhood filter resets
   const areaButtons = () => $$("#area-switch [data-area]");
   function syncArea() {
     const known = areaButtons().map((b) => b.dataset.area);
@@ -199,7 +189,6 @@
     loadHoods();
   });
 
-  // My list chips: switch user_status; clicking the active one clears it
   $("#my-list").addEventListener("click", (e) => {
     const b = e.target.closest(".my-pill");
     if (!b) return;
@@ -208,13 +197,11 @@
     changed();
     closeDrawer();
   });
-  // Price drops quick chip: filters the current result client-side
   $("#drops-chip").addEventListener("click", () => {
     state.drops = !state.drops;
     writeUrl();
     if (lastData) render(lastData);
   });
-  // Sidebar "Browse" rows: back to the main list, or the price-drops slice of it
   $("#nav-all").addEventListener("click", () => {
     state.show = "visible"; state.user_status = ""; state.drops = false;
     changed();
@@ -231,7 +218,6 @@
     }
     closeDrawer();
   });
-  // Phone/tablet: the filter bar folds away behind a "Filters" button
   const filtersToggle = $("#filters-toggle");
   filtersToggle.addEventListener("click", () => {
     const open = !document.body.classList.contains("filters-open");
@@ -248,14 +234,13 @@
         b.type = "button"; b.className = "pill"; b.dataset.value = h; b.textContent = h;
         return b;
       }));
-      if (!hoods.length) box.innerHTML = '<span class="muted small">None yet — run a scrape.</span>';
+      if (!hoods.length) box.innerHTML = '<span class="muted small">None yet. Run a scrape.</span>';
     } catch {
       box.innerHTML = '<span class="muted small">Could not load.</span>';
     }
     syncForm();
   }
 
-  // ------------------------------------------------------------------ listings
   const grid = $("#grid");
   const tpl = $("#card-tpl");
   let reqSeq = 0;
@@ -283,7 +268,7 @@
       if (seq === reqSeq) toast(`Could not load listings (${err.message})`);
       return;
     }
-    if (seq !== reqSeq) return; // a newer request superseded this one
+    if (seq !== reqSeq) return;
     render(data);
   }
 
@@ -292,16 +277,22 @@
   // the server's newest-first order (Array.sort is stable). With a Furnished/Empty filter
   // the confirmed-vs-not-stated grouping is kept and each group is sorted on its own.
   const sortPrice = (l) => l.price_mad ?? l.price_hint_mad;
+  const confirmedFurnishingFirst = (a, b) => (!!b.furnished_known) - (!!a.furnished_known);
+  const unpricedLast = (a, b) => (sortPrice(a) == null) - (sortPrice(b) == null);
+  const byPrice = (dir) => (a, b) =>
+    sortPrice(a) == null || sortPrice(b) == null ? 0 : dir * (sortPrice(a) - sortPrice(b));
+  const inOrder = (...cmps) => (a, b) => {
+    for (const cmp of cmps) { const r = cmp(a, b); if (r) return r; }
+    return 0;
+  };
   function sortListings(list) {
     if (!state.sort) return list;
-    const dir = state.sort === "price_desc" ? -1 : 1;
-    return [...list].sort((a, b) => {
-      if (state.furnished && !!a.furnished_known !== !!b.furnished_known) return a.furnished_known ? -1 : 1;
-      const pa = sortPrice(a), pb = sortPrice(b);
-      if (pa == null || pb == null) return (pa == null) - (pb == null);
-      return dir * (pa - pb);
-    });
+    const cmps = state.furnished ? [confirmedFurnishingFirst] : [];
+    cmps.push(unpricedLast, byPrice(state.sort === "price_desc" ? -1 : 1));
+    return [...list].sort(inOrder(...cmps));
   }
+
+  const currentView = () => (state.user_status ? "my" : state.show !== "visible" ? "hidden" : "main");
 
   function render(data) {
     lastData = data;
@@ -316,9 +307,9 @@
     chip.disabled = !drops.length && !state.drops;
     const listings = sortListings(state.drops ? drops : data.listings);
     $("#sort").value = state.sort;
-    const myView = !!state.user_status;
-    const hiddenView = state.show !== "visible" && !myView;
-    renderNavAndStats(data, drops, !myView && !hiddenView);
+    const view = currentView();
+    const myView = view === "my", hiddenView = view === "hidden";
+    renderNavAndStats(data, drops, view === "main");
     document.body.classList.toggle("my-view", myView);
     $("#view-back").hidden = !hiddenView && !myView;
     const h2 = $("#result-title");
@@ -326,8 +317,6 @@
       : hiddenView ? KIND_LABELS[state.show] || state.show : "Monthly rentals";
     const c = document.createElement("span");
     c.className = "count";
-    // With a Furnished/Empty filter the headline counts only CONFIRMED matches;
-    // listings that don't state their furnishing are counted separately.
     const furnLabel = state.furnished === "true" ? "furnished" : state.furnished === "false" ? "unfurnished" : null;
     const confirmed = furnLabel ? listings.filter((l) => l.furnished_known).length : listings.length;
     const notStated = listings.length - confirmed;
@@ -340,7 +329,7 @@
     parts.push(fresh ? `${fresh} new in the last 24 h` : "Nothing new in the last 24 h", order);
     if (state.drops) parts.unshift("price drops only");
     $("#result-sub").textContent = myView
-      ? "Everything you marked — sidebar filters don't apply here."
+      ? "Everything you marked. Sidebar filters don't apply here."
       : hiddenView
         ? state.show === "not_interested"
           ? "Listings you dismissed. Click ✕ on a card to bring it back."
@@ -349,7 +338,6 @@
 
     $("#empty").hidden = listings.length > 0;
     const cards = listings.map((l, i) => card(l, i));
-    // With a Furnished/Empty filter: confirmed matches first, then a divider before "not stated"
     const split = state.furnished ? listings.findIndex((l) => !l.furnished_known) : -1;
     if (split >= 0) {
       const div = document.createElement("div");
@@ -367,7 +355,6 @@
     markZeroCounts();
   }
 
-  // Summary tiles + Browse counts describe the main list, so they only update there
   function renderNavAndStats(data, drops, mainView) {
     $("#stats").hidden = !mainView;
     $("#nav-all").setAttribute("aria-current", String(mainView && !state.drops));
@@ -430,40 +417,37 @@
   // success, draw those cards as "no photo" at once instead of requesting, failing and collapsing.
   // Retried after a day; any successful load clears the mark.
   const PHOTO_HOSTS_KEY = "hunter.blockedPhotoHosts";
+  const PHOTO_HOST_MEMORY_MS = 24 * 60 * 60 * 1000;
+  const PHOTO_HOST_MAX_FAILS = 3;
   const photoHosts = (() => {
     try {
       const o = JSON.parse(localStorage.getItem(PHOTO_HOSTS_KEY) || "{}");
-      for (const h in o) if (!o[h].since || Date.now() - o[h].since > 864e5) delete o[h];
+      for (const h in o) if (!o[h].since || Date.now() - o[h].since > PHOTO_HOST_MEMORY_MS) delete o[h];
       return o;
     } catch { return {}; }
   })();
   const loadedHosts = new Set();
   const hostOf = (u) => { try { return new URL(u).host; } catch { return ""; } };
-  const hostBlocked = (u) => (photoHosts[hostOf(u)]?.fails || 0) >= 3;
+  const hostBlocked = (u) => (photoHosts[hostOf(u)]?.fails || 0) >= PHOTO_HOST_MAX_FAILS;
   function notePhoto(u, ok) {
     const h = hostOf(u);
     if (!h) return;
     if (ok) { loadedHosts.add(h); if (!photoHosts[h]) return; delete photoHosts[h]; }
     else {
-      if (loadedHosts.has(h)) return;  // one dead photo on a working host proves nothing
+      if (loadedHosts.has(h)) return;
       const e = photoHosts[h] || (photoHosts[h] = { fails: 0, since: Date.now() });
       e.fails += 1;
     }
     try { localStorage.setItem(PHOTO_HOSTS_KEY, JSON.stringify(photoHosts)); } catch {}
   }
 
-  function card(l, i) {
-    const el = tpl.content.firstElementChild.cloneNode(true);
-    el.style.setProperty("--i", Math.min(i, 8));
-    el.dataset.id = l.id;
-
+  function fillPhotosAndTitle(el, l) {
     const media = $(".media", el);
     const img = $("img", media);
-    if (l.url) { media.href = l.url; $(".title", el).href = l.url; } // server only sends http(s) URLs
+    if (l.http_url) { media.href = l.http_url; $(".title", el).href = l.http_url; }
     $(".title", el).textContent = l.title;
     $(".title", el).title = l.title;
 
-    // photos + carousel
     const photos = (l.photos || []).filter((u) => u && !hostBlocked(u));
     let idx = 0;
     const show = (n) => {
@@ -480,11 +464,12 @@
       $(".prev", el).addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); show(idx - 1); });
       $(".next", el).addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); show(idx + 1); });
     }
+  }
 
-    // price + source
+  function fillPrice(el, l) {
     const [amount, per, fromText] = priceParts(l);
     const price = $(".price", el);
-    if (fromText) price.title = "No price field — amount read from the listing text";
+    if (fromText) price.title = "No price field. The amount comes from the listing text.";
     const small = document.createElement("small");
     small.textContent = PER_LABELS[per] ?? "Price";
     const b = document.createElement("b");
@@ -499,15 +484,16 @@
     const src = $(".src", el);
     src.classList.add(l.source);
     src.textContent = l.source === "facebook" ? "Marketplace" : "Avito";
+  }
 
-    // badges
+  function fillBadges(el, l) {
     const badges = $(".badges", el);
     if (l.is_new) badges.append(badge("New", "new"));
     if (l.reposted && l.posted_at) {
       const first = new Date(l.posted_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
       badges.append(badge("Reposted", "reposted", {
         title: `First posted around ${first}`,
-        reasons: [`Bumped back to the top ${ago(l.refreshed_at)} — an old ad, not a new offer`],
+        reasons: [`Bumped back to the top ${ago(l.refreshed_at)}. It is an old ad, not a new offer.`],
       }));
     }
     if (l.hidden_kind) badges.append(badge(KIND_LABELS[l.hidden_kind] || l.hidden_kind, "cat", { title: `Why: ${CATEGORY_LABELS[l.effective_category]}`, reasons: l.reasons }));
@@ -519,8 +505,9 @@
       badges.append(badge(`↓ ${fmtMAD(l.price_drop)} MAD`, "drop",
         { title: `Was ${fmtMAD(l.prev_price)} MAD${when ? ` on ${when}` : ""}`, reasons: [] }));
     }
+  }
 
-    // facts: one line — "3 bedrooms · 118 m² · Floor 3 · Furnished"; unknowns stay visible, greyed
+  function fillFacts(el, l) {
     const facts = $(".facts", el);
     const fact = (text, { unknown = false, tip = "" } = {}) => {
       const span = document.createElement("span");
@@ -543,8 +530,9 @@
     if (l.furnished === true) fact("Furnished");
     else if (l.furnished === false) fact("Unfurnished");
     else fact("Furnishing ?", { unknown: true, tip: "Not stated in the ad" });
+  }
 
-    // amenities the source ticked (Avito only), as quiet labels under the spec box
+  function fillAmenities(el, l) {
     const amen = $(".amenities", el);
     const shown = (l.amenities || []).filter((a) => AMENITY_LABELS[a]);
     amen.hidden = !shown.length;
@@ -553,31 +541,44 @@
       li.textContent = AMENITY_LABELS[a];
       amen.append(li);
     }
+  }
 
-    // reasons visible inline on hidden views
+  function fillReasons(el, l) {
     if (l.hidden_kind && l.reasons?.length) {
       const ul = document.createElement("ul");
       ul.className = "reasons";
       for (const r of l.reasons) { const li = document.createElement("li"); li.textContent = r; ul.append(li); }
       $(".meta", el).after(ul);
     }
+  }
 
+  function fillPlaceAndAge(el, l) {
     $(".place span", el).textContent = l.neighbourhood || l.city || "—";
     const when = l.posted_at || l.first_seen;
     const age = $(".age", el);
     age.textContent = ago(when);
     if (when) age.title = `${l.posted_at ? "Posted" : "First seen"} ${new Date(when).toLocaleString()}`;
+  }
 
+  function wireActions(el, l) {
     $(".menu-btn", el).addEventListener("click", (e) => { e.stopPropagation(); openMenu(el, l); });
     paintStatus(el, l);
     for (const b of $$(".act", el)) b.addEventListener("click", () => setStatus(el, l, b.dataset.status));
     paintNote(el, l);
     $(".add-note", el).addEventListener("click", () => openNote(el, l));
     $(".note-line", el).addEventListener("click", () => openNote(el, l));
+  }
+
+  function card(l, i) {
+    const el = tpl.content.firstElementChild.cloneNode(true);
+    el.style.setProperty("--i", Math.min(i, 8));
+    el.dataset.id = l.id;
+    for (const fill of [fillPhotosAndTitle, fillPrice, fillBadges, fillFacts, fillAmenities, fillReasons, fillPlaceAndAge, wireActions]) {
+      fill(el, l);
+    }
     return el;
   }
 
-  // ------------------------------------------------------------------ override menu
   let openMenuEl = null;
   function closeMenu() { openMenuEl?.remove(); openMenuEl = null; }
   document.addEventListener("click", (e) => { if (openMenuEl && !openMenuEl.contains(e.target)) closeMenu(); });
@@ -639,12 +640,11 @@
     });
   }
 
-  // ------------------------------------------------------------------ my list: status + notes
   function paintStatus(el, l) {
     for (const b of $$(".act", el)) {
       const on = l.user_status === b.dataset.status;
       b.setAttribute("aria-pressed", String(on));
-      b.title = on ? `${STATUS_LABELS[b.dataset.status]} — click to undo` : b.getAttribute("aria-label");
+      b.title = on ? `${STATUS_LABELS[b.dataset.status]}. Click to undo.` : b.getAttribute("aria-label");
     }
     el.classList.toggle("is-fav", l.user_status === "favourite");
   }
@@ -671,7 +671,6 @@
   async function setStatus(el, l, clicked) {
     const previous = l.user_status ?? null;
     const next = previous === clicked ? null : clicked;
-    // optimistic: paint now, roll back if the server says no
     l.user_status = next;
     paintStatus(el, l);
     bumpMyCounts(previous, next);
@@ -725,7 +724,7 @@
     const save = async () => {
       const previous = l.note ?? null;
       const next = ta.value.trim() || null;
-      l.note = next;  // optimistic
+      l.note = next;
       close();
       try {
         Object.assign(l, await postJSON(`/api/listings/${l.id}/note`, { note: next }));
@@ -744,7 +743,6 @@
     };
   }
 
-  // ------------------------------------------------------------------ tooltips
   let tipEl = null;
   function showTip(target) {
     hideTip();
@@ -772,7 +770,6 @@
   document.addEventListener("focusout", hideTip);
   window.addEventListener("scroll", hideTip, { passive: true });
 
-  // ------------------------------------------------------------------ toasts
   function toast(msg, { action, onAction, ms = 4200 } = {}) {
     const el = document.createElement("div");
     el.className = "toast";
@@ -790,7 +787,6 @@
     setTimeout(close, ms);
   }
 
-  // ------------------------------------------------------------------ status + refresh
   let lastFinished = null;
   async function loadStatus() {
     try {
@@ -823,7 +819,7 @@
     try {
       const r = await fetch("/api/scrape", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sources: (state.sources || "avito,facebook").split(",") }) });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      toast("Scrape started — new listings will appear here");
+      toast("Scrape started. New listings will appear here.");
     } catch (e) {
       toast(`Could not start scrape (${e.message})`);
       return doneRefreshing();
@@ -847,7 +843,6 @@
     $("span", refreshBtn).textContent = "Refresh now";
   }
 
-  // ------------------------------------------------------------------ theme + drawer
   $("#theme-toggle").addEventListener("click", () => {
     const root = document.documentElement;
     const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
@@ -864,8 +859,6 @@
   scrim.addEventListener("click", closeDrawer);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeMenu(); closeDrawer(); hideTip(); } });
 
-  // ------------------------------------------------------------------ collapsible rail
-  // Desktop only: the sidebar folds to an icon rail (comp 3.1). Remembered per browser.
   const railToggle = $("#rail-toggle");
   function setRail(collapsed) {
     document.documentElement.dataset.rail = collapsed ? "collapsed" : "open";
@@ -878,14 +871,10 @@
   railToggle.addEventListener("click", () => setRail(document.documentElement.dataset.rail !== "collapsed"));
   $("#hidden-collapsed").addEventListener("click", () => setRail(false));
   setRail(document.documentElement.dataset.rail === "collapsed");
-  // rail count badges: don't show a "0" bubble
   function markZeroCounts() {
     for (const n of $$(".sidebar .n")) n.classList.toggle("zero", !n.textContent.trim() || n.textContent.trim() === "0");
   }
 
-  // ------------------------------------------------------------------ sliding toggles
-  // Segmented controls (area switch, bedrooms, furnished) get one "thumb" that glides to the
-  // checked option instead of the highlight jumping. Pure presentation: it watches aria-checked.
   function initThumbs() {
     for (const group of $$(".segmented, .area-switch")) {
       const thumb = document.createElement("span");
@@ -900,22 +889,20 @@
         thumb.style.opacity = "1";
         thumb.style.width = `${on.offsetWidth}px`;
         thumb.style.height = `${on.offsetHeight}px`;
-        thumb.style.transform = `translate(${on.offsetLeft}px, ${on.offsetTop}px)`;  // also glides between grid rows
+        thumb.style.transform = `translate(${on.offsetLeft}px, ${on.offsetTop}px)`;
         if (!animate) { void thumb.offsetWidth; thumb.style.transition = ""; }
       };
       place(false);
       new MutationObserver(() => place(true))
         .observe(group, { subtree: true, attributes: true, attributeFilter: ["aria-checked"] });
-      new ResizeObserver(() => place(false)).observe(group);  // drawer/filters opening, fonts loading, resizes
+      new ResizeObserver(() => place(false)).observe(group);
       document.fonts?.ready.then(() => place(false));  // label widths change once the web font is in
     }
   }
 
-  // ------------------------------------------------------------------ boot
   initThumbs();
   readUrl();
-  // the summary row is visible from the first paint (no jump when data lands) — except in views without it
-  $("#stats").hidden = !!state.user_status || state.show !== "visible";
+  $("#stats").hidden = currentView() !== "main";
   syncArea();
   syncForm();
   load();

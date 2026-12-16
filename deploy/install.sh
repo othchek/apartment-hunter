@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Install/refresh the Apartment Hunter systemd user service. Safe to run again.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -1,4 +1,3 @@
-"""SQLite storage. Owned by the supervisor — workers: do not edit."""
 from __future__ import annotations
 
 import json
@@ -21,7 +20,7 @@ from .models import (
 RAW_FIELDS = [f.name for f in fields(RawListing)]
 _KEY = ("source", "source_id")
 _DT_FIELDS = {"posted_at", "refreshed_at", "first_seen", "last_seen", "price_changed_at"}
-_JSON_LIST_FIELDS = {"photos", "amenities"}  # stored as JSON text; an empty list never overwrites a known one
+_JSON_LIST_FIELDS = {"photos", "amenities"}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS listings (
@@ -85,14 +84,13 @@ def connect(path: str | Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")  # page reads/writes don't block on a running scrape
+    conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=10000")
     conn.executescript(SCHEMA)
     _migrate(conn)
     return conn
 
 
-# Columns added after the first release: (name, SQL type). Old databases get them on connect.
 _ADDED_COLUMNS = [("user_status", "TEXT"), ("note", "TEXT"), ("prev_price", "INTEGER"), ("price_changed_at", "TEXT"),
                   ("refreshed_at", "TEXT"), ("amenities", "TEXT NOT NULL DEFAULT '[]'"), ("floor", "INTEGER")]
 
@@ -321,7 +319,6 @@ def query(
             out.append(r)
     out.sort(key=lambda r: (r.posted_at or r.first_seen, r.id), reverse=True)
     if f.furnished is not None:
-        # confirmed matches first, then "furnishing not stated" (stable sort keeps newest-first)
         out.sort(key=lambda r: r.furnished is None)
     return out, counts
 

@@ -1,4 +1,3 @@
-"""Committed fixtures must not carry personal data: Facebook account ids (plain or base64) and phone numbers."""
 import base64
 import re
 from pathlib import Path
@@ -42,7 +41,6 @@ def test_no_session_tokens(path):
         assert marker not in s
 
 
-# ---------------------------------------------------------------- phone numbers (all fixtures)
 # Moroccan mobile/landline numbers: 0[5-7] + 8 digits, or +212 / 00212 without the leading 0,
 # with optional space/dot/dash separators; Arabic-Indic digits are folded to ASCII first.
 
@@ -50,9 +48,6 @@ ALL_FIXTURES = sorted(
     p for p in (Path(__file__).parent / "fixtures").rglob("*") if p.is_file() and "__pycache__" not in p.parts
 )
 
-# The only phone-shaped value allowed: the scrub placeholder. Avito's own customer-service number
-# (UI strings like "av.subscription.pack.card.contactUs.phone") was replaced with it by the
-# sanitizer too, so no real number — not even Avito's — needs allowlisting.
 PLACEHOLDER = "0600000000"
 
 _DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
@@ -63,7 +58,6 @@ _PHONE = re.compile(
 
 
 def phone_numbers(text: str) -> set[str]:
-    """Phone numbers in `text`, normalised to 0XXXXXXXXX (placeholder excluded)."""
     found = set()
     for m in _PHONE.finditer(text.translate(_DIGITS)):
         digits = re.sub(r"\D", "", m.group())
@@ -98,17 +92,16 @@ def test_detector_catches_planted_numbers(planted):
     [
         PLACEHOLDER,
         "📞 Contact : 0600000000 | 0600000000",
-        "listId 58468218, images/10153644696?t=images",  # ids and image numbers aren't phones
+        "listId 58468218, images/10153644696?t=images",
         "price 0612345678901 (13 digits)",
         "2026-06-15T13:57:19",
-        "0812345678",  # not a 05/06/07 prefix
+        "0812345678",
     ],
 )
 def test_detector_ignores_placeholder_and_other_numbers(harmless):
     assert phone_numbers(harmless) == set()
 
 
-# Foreign numbers too (a seller with a UK mobile turned up): "+" + country code + 8-13 digits.
 _INTL = re.compile(r"(?<![\w+])\+(?!212)[1-9]\d{0,2}(?:[ .\-]?\d){8,13}(?!\d)")
 
 
@@ -135,7 +128,6 @@ def test_fixture_has_no_phone_numbers(path):
     assert phone_numbers(text) == set()
 
 
-# ---------------------------------------------------------------- Avito seller data (Law 09-08)
 # Avito pages embed the seller's name, account/store id, logo, website, address and profile link
 # (in __NEXT_DATA__ and in the rendered HTML). tests/fixtures/avito/make_fixtures.py replaces them
 # with FAKE_NAME / FAKE_ID; these tests fail if a real value is left in a committed fixture.

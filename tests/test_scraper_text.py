@@ -65,8 +65,6 @@ def test_extract_furnished_negations_and_spellings(text, expected):
     assert extract_furnished(text) == expected
 
 
-# ---------------------------------------------------------------- floor (0 = ground floor)
-
 from hunter.scrapers.text import extract_floor
 
 

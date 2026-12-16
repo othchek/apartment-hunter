@@ -38,9 +38,9 @@ def test_parse_search_page_extracts_listings():
     assert a.price_mad == 6000
     assert a.bedrooms == 2
     assert a.city == "Salé" and a.neighbourhood == "Sala El Jadida"
-    assert a.surface_m2 == 78  # from "78 m²" in the title
+    assert a.surface_m2 == 78
     assert a.refreshed_at == _local("2026-11-11T11:57:07Z")  # listTime: last bump
-    assert a.posted_at < datetime(2026, 9, 1)  # id 58468218 dates from mid-August
+    assert a.posted_at < datetime(2026, 9, 1)
     assert a.photos[0] == "https://content.avito.ma/classifieds/images/10153644696?t=images"
     assert a.description.startswith("Appartement à louer à Salé.")
     assert a.url.endswith("_58468218.htm")
@@ -50,8 +50,7 @@ def test_parse_search_page_furnished_flag():
     listings, _ = parse_search_page(SEARCH, "sala-al-jadida")
     import re
     furnished = [l for l in listings if l.furnished is True]
-    assert len(furnished) == 15  # 8 via Avito's flag + 7 that say "meublé" in their text
-    # absence of the flag alone is not "unfurnished": only explicit text makes it False
+    assert len(furnished) == 15
     for l in listings:
         if l.furnished is False:
             assert re.search(r"non[ -]?meubl|\bvide\b|sans meubles", (l.title + " " + (l.description or "")), re.I)
@@ -118,9 +117,7 @@ def test_scrape_uses_client_and_stops_at_max_pages():
     assert result.status == "ok"
     assert len(rec.search_urls) == 2
     assert rec.search_urls[1].endswith("?o=2")
-    # same fixture served twice -> deduplicated by source_id
     assert len(result.listings) == 35
-    # detail pages only for listings missing description or surface, capped
     assert 0 < len(rec.detail_urls) <= 3
 
 
@@ -156,8 +153,6 @@ def test_furnished_falls_back_to_text_when_flag_absent():
     assert _furnished([{"key": "furnished", "value": True}], "Appartement vide", None) is True
 
 
-# ---------------------------------------------------------------- Kénitra (whole city)
-
 KENITRA = AREAS["kenitra"]
 
 
@@ -170,11 +165,10 @@ def test_parse_kenitra_search_page():
     listings, next_url = parse_search_page(html, "kenitra")
     assert len(listings) == 35
     assert all(l.city == "Kénitra" and l.area == "kenitra" for l in listings)
-    assert sum(1 for l in listings if l.neighbourhood) > 20  # Centre, Maamora, Mimosas...
+    assert sum(1 for l in listings if l.neighbourhood) > 20
     assert next_url == "https://www.avito.ma/fr/kenitra/appartements-%C3%A0_louer?o=2"
 
 
-# ---------------------------------------------------------------- real posting date
 # Avito's listTime is reset when an ad is bumped; the listId is assigned once and grows steadily.
 
 from datetime import timedelta
@@ -192,20 +186,20 @@ def test_estimate_is_monotonic_and_matches_anchors():
     ids = [40_000_000, 56_000_000, 58_111_730, 58_500_000, 58_900_000, 59_062_294]
     dates = [estimate_posted_at(i) for i in ids]
     assert dates == sorted(dates)
-    assert estimate_posted_at(58_183_186).date() == datetime(2026, 7, 2).date()  # between June/July anchors
+    assert estimate_posted_at(58_183_186).date() == datetime(2026, 7, 2).date()
 
 
 def test_estimate_extrapolates_past_newest_anchor_without_going_wild():
     from hunter.scrapers.avito import _ID_ANCHORS
 
     last_day, last_id = _ID_ANCHORS[-1]
-    e = estimate_posted_at(last_id + 66_000)  # ~10 days of ads at the recent rate
+    e = estimate_posted_at(last_id + 66_000)
     assert last_day + timedelta(days=8) < e < last_day + timedelta(days=12)
 
 
 def test_bumped_ad_keeps_original_date_and_listtime_becomes_refreshed_at():
     bumped = datetime(2026, 11, 11, 14, 50)
-    posted, refreshed = posting_dates("58183186", bumped)  # posted ~July 2026, bumped in November
+    posted, refreshed = posting_dates("58183186", bumped)
     assert refreshed == bumped
     assert posted == estimate_posted_at(58183186)
     assert bumped - posted > timedelta(days=100)
@@ -241,8 +235,8 @@ def test_kenitra_bumped_ads_are_flagged_reposted_once_stored(tmp_path):
     conn = storage.connect(tmp_path / "h.db")
     storage.upsert_listings(conn, listings, datetime(2026, 11, 11, 18, 0))
     rows = {r.source_id: r for r in storage.all_rows(conn)}
-    assert rows["43673195"].reposted  # id from years ago, listTime 2026-11-10
-    assert not rows[max(rows, key=int)].reposted  # the newest id was really posted at its listTime
+    assert rows["43673195"].reposted
+    assert not rows[max(rows, key=int)].reposted
 
 
 def test_detail_page_does_not_overwrite_estimate_with_bumped_listtime():
@@ -250,11 +244,7 @@ def test_detail_page_does_not_overwrite_estimate_with_bumped_listtime():
     base = RawListing(source="avito", source_id="58468218", area="sala-al-jadida", url="u", title="t", posted_at=est)
     l = parse_detail_page(DETAIL_A, base)
     assert l.refreshed_at == _local("2026-11-11T11:57:07Z")
-    # 58468218 is ~mid-August 2026 by id but listed 2026-11-11: a bumped ad
     assert l.posted_at == est
-
-
-# ---------------------------------------------------------------- amenities
 
 
 def _amenity_counts(listings):
@@ -268,7 +258,7 @@ def test_search_page_amenities_kenitra():
         "terrace": 9, "security": 26, "janitor": 24, "furnished_kitchen": 28,
     }
     for l in listings:
-        assert l.amenities == [a for a in AMENITIES if a in l.amenities]  # AMENITIES order, no dupes
+        assert l.amenities == [a for a in AMENITIES if a in l.amenities]
         assert "furnished" not in l.amenities
 
 
@@ -283,7 +273,7 @@ def test_search_page_amenities_sala():
 def test_detail_page_amenities_and_empty_keeps_base():
     base = RawListing(source="avito", source_id="1", area="a", url="u", title="t", amenities=["parking"])
     assert parse_detail_page(DETAIL_A, base).amenities == ["parking", "elevator", "airconditioner", "balcony", "terrace"]
-    assert parse_detail_page(DETAIL_B, base).amenities == ["parking"]  # detail page lists none
+    assert parse_detail_page(DETAIL_B, base).amenities == ["parking"]
 
 
 def test_amenities_ignores_unknown_and_false():
@@ -298,9 +288,6 @@ def test_amenities_ignores_unknown_and_false():
     ]
     assert _amenities(extra) == ["elevator", "terrace"]
     assert _amenities(None) == []
-
-
-# ---------------------------------------------------------------- floor
 
 
 def test_search_page_floor_kenitra():
@@ -335,16 +322,14 @@ def test_detail_page_without_floor_keeps_search_value():
 def test_floor_falls_back_to_text_when_param_missing():
     listings, _ = parse_search_page(SEARCH.replace('"id":"floor"', '"id":"nofloor"'), "sala-al-jadida")
     by_id = {l.source_id: l.floor for l in listings}
-    assert by_id["58468218"] == 2  # "Situé au 2ᵉ étage"
-    assert by_id["59047553"] == 2  # "au deuxième étage"
-    assert by_id["59044061"] == 1  # "premier étage"
-    assert by_id["59030651"] == 3  # "au 3e étage"
-    assert by_id["59035476"] == 1  # "au 1er étage ... en R+5": the building height is not the floor
+    assert by_id["58468218"] == 2
+    assert by_id["59047553"] == 2
+    assert by_id["59044061"] == 1
+    assert by_id["59030651"] == 3
+    assert by_id["59035476"] == 1
     k, _ = parse_search_page((FIX / "search_kenitra.html").read_text().replace('"id": "floor"', '"id": "nofloor"'), "kenitra")
-    assert {l.source_id: l.floor for l in k}["58281886"] == 0  # "au rez-de-chaussée"
+    assert {l.source_id: l.floor for l in k}["58281886"] == 0
 
-
-# ---------------------------------------------------------------- Rabat (whole city)
 
 RABAT = AREAS["rabat"]
 
@@ -358,15 +343,13 @@ def test_parse_rabat_search_page():
 
     listings, next_url = parse_search_page((FIX / "search_rabat.html").read_text(), "rabat")
     assert len(listings) == 37
-    assert all(l.area == "rabat" and l.city == "Rabat" for l in listings)  # no Salé/Témara cards
+    assert all(l.area == "rabat" and l.city == "Rabat" for l in listings)
     hoods = Counter(l.neighbourhood for l in listings)
     assert hoods["Hay Riad"] == 16 and hoods["Agdal"] == 11 and hoods["Souissi"] == 3
     assert next_url == "https://www.avito.ma/fr/rabat/appartements-%C3%A0_louer?o=2"
     # page 1 is sorted by listTime, so it is mostly bumped old ads: their real date comes from the id
     assert sum(l.posted_at < l.refreshed_at for l in listings) == 33
 
-
-# ---------------------------------------------------------------- Témara (whole city)
 
 TEMARA = AREAS["temara"]
 
@@ -387,3 +370,16 @@ def test_parse_temara_search_page():
     assert hoods["Wifak"] == 13 and hoods["Autre secteur"] == 10 and hoods["Riad Oulad Mtaa"] == 4
     assert hoods["Harhoura"] == 5  # Avito files Harhoura (a separate coastal commune) under Témara
     assert next_url == "https://www.avito.ma/fr/temara/appartements-%C3%A0_louer?o=2"
+
+
+def test_newest_id_per_day_ignores_bumped_older_ids():
+    from datetime import date
+
+    from hunter.scrapers.avito import newest_id_per_day
+    pairs = [
+        (59_000_100, datetime(2026, 11, 1, 9)),
+        (58_100_000, datetime(2026, 11, 1, 18)),
+        (59_000_050, datetime(2026, 11, 1, 20)),
+        (59_007_000, datetime(2026, 11, 2, 8)),
+    ]
+    assert newest_id_per_day(pairs) == [(date(2026, 11, 1), 59_000_100), (date(2026, 11, 2), 59_007_000)]

@@ -1,4 +1,3 @@
-"""The systemd user unit and its install scripts (static checks; nothing is installed)."""
 import configparser
 import subprocess
 from pathlib import Path

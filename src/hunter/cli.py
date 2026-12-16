@@ -1,8 +1,6 @@
-"""Command line: `hunter login-facebook | scrape | serve | status`."""
 from __future__ import annotations
 
 import argparse
-import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Protocol
@@ -17,22 +15,19 @@ class Scraper(Protocol):
     def scrape(self, area: config.Area) -> ScrapeResult: ...
 
 
-def _avito() -> Scraper:
+def _avito(profile_dir: Path) -> Scraper:
     from .scrapers.avito import AvitoScraper
 
     return AvitoScraper()
 
 
-def _facebook() -> Scraper:
+def _facebook(profile_dir: Path) -> Scraper:
     from .scrapers.facebook import FacebookScraper
 
-    return FacebookScraper(_profile_dir)
+    return FacebookScraper(profile_dir)
 
 
-_profile_dir = config.PROFILE_DIR  # overridable with `--profile-dir` on scrape
-
-
-SCRAPERS: dict[str, Callable[[], Scraper]] = {"avito": _avito, "facebook": _facebook}
+SCRAPERS: dict[str, Callable[[Path], Scraper]] = {"avito": _avito, "facebook": _facebook}
 
 
 def _report(result: ScrapeResult, source: str) -> None:
@@ -45,8 +40,6 @@ def _report(result: ScrapeResult, source: str) -> None:
 
 
 def _cmd_scrape(args) -> int:
-    global _profile_dir
-    _profile_dir = args.profile_dir
     conn = storage.connect(args.db)
     areas = [config.AREAS[args.area]] if args.area else list(config.AREAS.values())
     sources = [args.source] if args.source else list(SCRAPERS)
@@ -55,26 +48,23 @@ def _cmd_scrape(args) -> int:
     results = []
     for s in sources:
         todo = [a for a in areas if getattr(a, f"{s}_url", "")]
-        if todo:  # one scraper per source = one Facebook detail budget for the whole command
-            results += run_areas(conn, s, todo, SCRAPERS[s](), report=lambda r, s=s: _report(r, s))
+        if todo:
+            results += run_areas(conn, s, todo, SCRAPERS[s](args.profile_dir), report=lambda r, s=s: _report(r, s))
     return 0 if all(r.status == "ok" for r in results) else 1
 
 
 def _cmd_login(args) -> int:
     from .scrapers import facebook
 
-    print(f"Opening a browser with profile {args.profile_dir}. Log in to Facebook, then close the window.")
+    print(f"Opening a browser with profile {args.profile_dir}. Log in to Facebook. The window closes once you are logged in.")
     facebook.login_interactive(args.profile_dir)
     return 0
 
 
 def _cmd_serve(args) -> int:
-    try:
-        from .web.app import create_app
-    except ImportError as e:
-        print(f"web app not available yet: {e}", file=sys.stderr)
-        return 1
     import uvicorn
+
+    from .web.app import create_app
 
     from .pipeline import Scheduler
 
@@ -115,6 +105,16 @@ def _cmd_status(args) -> int:
     return 0
 
 
+def _cmd_avito_anchors(args) -> int:
+    from .scrapers.avito import newest_id_per_day
+
+    rows = storage.all_rows(storage.connect(args.db), "avito")
+    pairs = [(int(r.source_id), r.refreshed_at) for r in rows if r.source_id.isdigit() and r.refreshed_at]
+    for day, list_id in newest_id_per_day(pairs):
+        print(f'        ("{day.isoformat()}", {list_id:_}),')
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="hunter")
     p.add_argument("--db", type=Path, default=config.DB_PATH, help="SQLite database path")
@@ -138,6 +138,9 @@ def main(argv: list[str] | None = None) -> int:
     st = sub.add_parser("status", help="last scrape per source and whether the service is up")
     st.add_argument("--port", type=int, default=8765)
     st.set_defaults(func=_cmd_status)
+
+    a = sub.add_parser("avito-anchors", help="print the newest Avito listId per day, for avito._ID_ANCHORS")
+    a.set_defaults(func=_cmd_avito_anchors)
 
     args = p.parse_args(argv)
     return args.func(args)

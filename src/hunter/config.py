@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DB_PATH = PROJECT_ROOT / "data" / "hunter.db"
@@ -13,13 +14,10 @@ class Area:
     slug: str
     label: str
     city: str
-    avito_url: str  # filled in by Task S1
-    facebook_url: str  # filled in by Task S2
-    # Spellings that mean "this area" in listing text (normalized: lowercase, no accents).
+    avito_url: str
+    facebook_url: str
     aliases: tuple[str, ...] = ()
-    # "district": one part of a city (other districts of `city` are out of area);
-    # "city": the whole city (anything in `city` is in area).
-    scope: str = "district"
+    scope: Literal["district", "city"] = "district"
 
 
 AREAS: dict[str, Area] = {

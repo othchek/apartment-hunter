@@ -57,7 +57,6 @@ def test_stale_after_three_missed_ok_runs(tmp_path):
     assert storage.get_row(conn, i).stale is False
     storage.record_run(conn, "avito", "sala-al-jadida", "ok", set(), T0 + timedelta(hours=4))
     assert storage.get_row(conn, i).stale is True
-    # seen again -> not stale
     storage.record_run(conn, "avito", "sala-al-jadida", "ok", {"a"}, T0 + timedelta(hours=5))
     assert storage.get_row(conn, i).stale is False
 
@@ -196,6 +195,6 @@ def test_reposted_when_refreshed_well_after_posting():
 def test_floor_round_trip_and_not_wiped(tmp_path):
     conn = storage.connect(tmp_path / "db.sqlite")
     storage.upsert_listings(conn, [L("a", floor=3), L("g", floor=0)], T0)
-    storage.upsert_listings(conn, [L("a"), L("g")], T0 + timedelta(hours=1))  # search page without floor
+    storage.upsert_listings(conn, [L("a"), L("g")], T0 + timedelta(hours=1))
     rows = {r.source_id: r for r in storage.all_rows(conn)}
-    assert rows["a"].floor == 3 and rows["g"].floor == 0  # 0 = ground floor, must not read as "unknown"
+    assert rows["a"].floor == 3 and rows["g"].floor == 0

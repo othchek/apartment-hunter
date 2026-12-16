@@ -1,16 +1,3 @@
-"""Avito.ma scraper.
-
-Avito is a Next.js site: every page embeds its data as JSON in
-`<script id="__NEXT_DATA__">`, so we parse that instead of CSS selectors.
-
-- Search page: `props.pageProps.componentProps.facetedSearchResponse.ads.details`
-  (full description, price, bedrooms, photos, location, listTime) plus
-  `componentProps.ads.ads` for the listing hrefs. Surface is not in the search
-  data, so it is taken from the title/description ("78 m²") when present.
-- Detail page: `props.pageProps.componentProps.adInfo.ad` (adds habitable_size).
-- Dates: `listTime` is reset whenever the advertiser bumps an ad, so it becomes
-  `refreshed_at`; `posted_at` is estimated from the listId (see `_ID_ANCHORS`).
-"""
 from __future__ import annotations
 
 import json
@@ -18,7 +5,8 @@ import random
 import re
 import time
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from typing import Iterable
 from urllib.parse import urljoin
 
 import httpx
@@ -82,7 +70,6 @@ def _floor(params: list[dict] | None, *texts: str | None) -> int | None:
 
 
 def _furnished(extra: list[dict] | None, title: str | None = None, description: str | None = None) -> bool | None:
-    """Avito's checkbox when ticked; otherwise what the text says ("meublé", "non meublé", "vide")."""
     v = _param(extra, "furnished")
     if v in (True, "1", 1, "true"):
         return True
@@ -91,12 +78,14 @@ def _furnished(extra: list[dict] | None, title: str | None = None, description: 
 
 # listId -> date it was assigned. Avito ids grow steadily (~6.5k ads/day across Morocco), while
 # `listTime` is reset by every bump, so the id is the only trace of the real posting date.
-# Derived on 2026-11-13 from (listId, listTime) pairs: 379 Avito rows in the local DB plus the
-# seller's-other-ads blocks on the detail fixtures (which reach back to June 2026). For each day
-# we took the HIGHEST id whose listTime fell on that day: an ad can't be listed before it is
-# posted, so the day's top id is a genuine new posting, whereas bumped ads only pull ids down.
-# Slopes between anchors are 6.3k–7.0k ids/day. Refresh this table if estimates drift (e.g. new
-# ads showing up as "reposted"): rerun the same query on a recent DB and append anchors.
+def newest_id_per_day(pairs: Iterable[tuple[int, datetime]]) -> list[tuple[date, int]]:
+    newest: dict[date, int] = {}
+    for list_id, list_time in pairs:
+        day = list_time.date()
+        newest[day] = max(newest.get(day, list_id), list_id)
+    return sorted(newest.items())
+
+
 _ID_ANCHORS: tuple[tuple[datetime, int], ...] = tuple(
     (datetime.fromisoformat(d + "T12:00"), i)
     for d, i in (
@@ -112,7 +101,6 @@ _ID_ANCHORS: tuple[tuple[datetime, int], ...] = tuple(
         ("2026-11-12", 59_062_294),
     )
 )
-# listTime this close to the id estimate is a first posting: keep it, it's exact.
 _ESTIMATE_NOISE = timedelta(days=3)
 
 
@@ -121,11 +109,6 @@ def _ids_per_day(a: tuple[datetime, int], b: tuple[datetime, int]) -> float:
 
 
 def estimate_posted_at(list_id: int) -> datetime:
-    """Approximate posting date of an Avito ad from its listId (linear between anchors).
-
-    Before the oldest anchor / after the newest one, extrapolates at the nearest segment's
-    rate, so very old ids get a rough (but clearly old) date.
-    """
     a = _ID_ANCHORS
     if list_id <= a[1][1]:
         lo, hi = a[0], a[1]
@@ -137,9 +120,6 @@ def estimate_posted_at(list_id: int) -> datetime:
 
 
 def posting_dates(list_id: str, list_time: datetime | None) -> tuple[datetime | None, datetime | None]:
-    """(posted_at, refreshed_at) for an Avito ad: refreshed_at is listTime as given; posted_at is
-    listTime unless the id says the ad is clearly older (a bump), then the id estimate.
-    Never later than listTime, never in the future."""
     try:
         est = estimate_posted_at(int(list_id))
     except ValueError:
@@ -152,7 +132,6 @@ def posting_dates(list_id: str, list_time: datetime | None) -> tuple[datetime | 
 
 
 def _amenities(extra: list[dict] | None) -> list[str]:
-    """Amenity ids Avito marks as present, in `AMENITIES` order ("furnished" has its own field)."""
     on = {
         p.get("id", p.get("key"))
         for p in extra or []

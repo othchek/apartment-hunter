@@ -1,30 +1,23 @@
-"""Facebook Marketplace scraper (uses the user's own logged-in browser profile).
-
-Never automates the login itself: `login_interactive` only opens a visible
-browser and waits for the user.
-
-Data sources inside a page:
+"""Data sources inside a page:
 - `<script type="application/json">` blobs (Relay preloads). Search results are
   dicts carrying `marketplace_listing_title` under `marketplace_feed_stories`;
   the item page has them under `marketplace_product_details_page.target`.
 - Results loaded by scrolling arrive via XHR, so only the DOM has them: item
   cards are `<a href="/marketplace/item/<id>/...">` with text lines
   `[badge] / price / title / location`.
-
-Politeness (Global Constraints): one search page scrolled a few times, at most
-`max_details` item pages per run (unseen first), random 2-6 s between pages, a
-login wall/checkpoint aborts the run immediately (no retry).
 """
 from __future__ import annotations
 
 import logging
+import math
 import random
 import re
 import time
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from enum import IntEnum
 from datetime import datetime
 from pathlib import Path
-from typing import Callable, Iterator
+from typing import Callable, Iterator, NamedTuple
 
 from ..config import Area
 from ..models import RawListing, ScrapeResult
@@ -51,16 +44,10 @@ _NOT_DONE_URL_PARTS = ("/login", "/checkpoint", "two_step_verification", "two_fa
 
 
 def login_complete(cookies: list[dict], url: str) -> bool:
-    """Logged-in cookie present AND not still on a login / 2FA / checkpoint page."""
     return is_logged_in_cookies(cookies) and not any(p in url for p in _NOT_DONE_URL_PARTS)
 
 
 def login_interactive(profile_dir: Path, timeout_s: float = 600) -> None:
-    """Open a headed persistent Chromium on facebook.com/login.
-
-    Returns when the user closes the window, or a few seconds after the
-    logged-in cookie appears, or after `timeout_s`.
-    """
     from playwright.sync_api import sync_playwright
 
     profile_dir = Path(profile_dir)
@@ -76,7 +63,7 @@ def login_interactive(profile_dir: Path, timeout_s: float = 600) -> None:
                     print("Browser closed.")
                     return
                 if login_complete(ctx.cookies("https://www.facebook.com"), ctx.pages[-1].url):
-                    print("Logged in to Facebook — session saved in the profile. Closing in 5 s.")
+                    print("Logged in to Facebook. The session is saved in the profile. Closing in 5 seconds.")
                     time.sleep(5)
                     return
                 time.sleep(2)
@@ -86,9 +73,6 @@ def login_interactive(profile_dir: Path, timeout_s: float = 600) -> None:
                 ctx.close()
             except Exception:
                 pass
-
-
-# ---------------------------------------------------------------- parsing
 
 
 def _blobs(html: str) -> Iterator[object]:
@@ -137,10 +121,9 @@ def _is_price_line(s: str) -> bool:
 
 
 def _price_text(s: str | None) -> int | None:
-    """Amount from a whole price line ("MAD5,000", "3 500 MAD"); "Free" and anything else -> None."""
     if not s or not _is_price_line(s) or _FREE_LINE.match(s.strip()):
         return None
-    v = re.sub(r"[.,]\d{2}$", "", _PRICE_LINE.match(s.strip()).group(1).strip())  # drop decimals
+    v = re.sub(r"[.,]\d{2}$", "", _PRICE_LINE.match(s.strip()).group(1).strip())
     digits = re.sub(r"\D", "", v)
     return int(digits) or None if digits else None
 
@@ -300,20 +283,42 @@ def is_login_wall(html: str, url: str) -> bool:
     return '"USER_ID":"0"' in html or 'name="pass"' in html
 
 
-# ---------------------------------------------------------------- scraping
+class DetailPriority(IntEnum):
+    NAMES_AREA = 0
+    IN_AREA_CITY = 1
+    CITY_UNKNOWN = 2
 
 
-def detail_priority(l: RawListing, area: Area) -> int | None:
-    """Rank a card for a detail visit: 0 = text names the area, 1 = card city is the area's city,
-    2 = city unknown, None = clearly another city (keep the card, don't spend a visit on it)."""
+def detail_priority(l: RawListing, area: Area) -> DetailPriority | None:
     blob = text._norm(" ".join(x for x in (l.title, l.description, l.city) if x))
     if any(text._norm(a) in blob for a in area.aliases):
-        return 0
+        return DetailPriority.NAMES_AREA
     if l.city is None:
-        return 2
-    return 1 if text._norm(l.city) == text._norm(area.city) else None
+        return DetailPriority.CITY_UNKNOWN
+    return DetailPriority.IN_AREA_CITY if text._norm(l.city) == text._norm(area.city) else None
 
-Fetch = Callable[[str, int], tuple[str, str]]  # (url, scrolls) -> (final_url, html)
+
+class Page(NamedTuple):
+    final_url: str
+    html: str
+
+
+Fetch = Callable[[str, int], Page]
+
+
+@dataclass
+class DetailBudget:
+    total: int
+    used: int = 0
+    areas_left: int = 1
+
+    def plan(self, areas: int) -> None:
+        self.areas_left = areas
+
+    def take_area_share(self) -> int:
+        share = math.ceil(max(0, self.total - self.used) / max(1, self.areas_left))
+        self.areas_left = max(1, self.areas_left - 1)
+        return share
 
 
 class FacebookScraper:
@@ -324,20 +329,16 @@ class FacebookScraper:
         profile_dir: Path,
         max_details: int = 30,
         headless: bool = True,
-        known_ids: set[str] = frozenset(),
+        detailed_ids: set[str] = frozenset(),
         fetch: Fetch | None = None,
         delay: tuple[float, float] = (2.0, 6.0),
         scrolls: int = 4,
         sleep: Callable[[float], None] = time.sleep,
     ):
         self.profile_dir = Path(profile_dir)
-        # Detail-page budget for this scraper's LIFETIME = one run over every area (plan: <= 30 per
-        # run). The run loop (pipeline.run_areas) may set `per_area` to share it fairly between areas.
-        self.max_details = max_details
-        self.details_used = 0
-        self.per_area: int | None = None
+        self.detail_budget = DetailBudget(max_details)
         self.headless = headless
-        self.known_ids = set(known_ids)
+        self.detailed_ids = set(detailed_ids)
         self.fetch = fetch
         self.delay = delay
         self.scrolls = scrolls
@@ -346,17 +347,18 @@ class FacebookScraper:
     def scrape(self, area: Area) -> ScrapeResult:
         if not area.facebook_url:
             return ScrapeResult([], "error", f"no facebook_url configured for area {area.slug}")
+        share = self.detail_budget.take_area_share()
         if self.fetch is not None:
-            return self._run(area, self.fetch)
+            return self._run(area, self.fetch, share)
         if not self.profile_dir.exists():
             return ScrapeResult([], "login_required", f"no browser profile at {self.profile_dir}: run `hunter login-facebook`")
         try:
             with _Browser(self.profile_dir, self.headless, self.sleep) as fetch:
-                return self._run(area, fetch)
-        except Exception as e:  # browser failed to start/crashed
+                return self._run(area, fetch, share)
+        except Exception as e:
             return ScrapeResult([], "error", f"{type(e).__name__}: {e}")
 
-    def _run(self, area: Area, fetch: Fetch) -> ScrapeResult:
+    def _run(self, area: Area, fetch: Fetch, share: int) -> ScrapeResult:
         found: dict[str, RawListing] = {}
         try:
             final, html = fetch(area.facebook_url, self.scrolls)
@@ -365,20 +367,16 @@ class FacebookScraper:
             for l in parse_search_html(html, area.slug):
                 found[l.source_id] = l
             if not found:
-                # soft block or layout change: an "ok" run with nothing seen would mark everything stale
                 return ScrapeResult([], "error", f"search page had no listings ({final})")
             ranked = [
                 (p, i, l)
                 for i, l in enumerate(found.values())
-                if l.source_id not in self.known_ids and (p := detail_priority(l, area)) is not None
+                if l.source_id not in self.detailed_ids and (p := detail_priority(l, area)) is not None
             ]
-            cap = max(0, self.max_details - self.details_used)
-            if self.per_area is not None:
-                cap = min(cap, self.per_area)
-            todo = [l for _, _, l in sorted(ranked, key=lambda t: t[:2])][:cap]
+            todo = [l for _, _, l in sorted(ranked, key=lambda t: t[:2])][:share]
             for l in todo:
                 self.sleep(random.uniform(*self.delay))
-                self.details_used += 1  # counted before loading: a failed load still hit Facebook
+                self.detail_budget.used += 1
                 final, html = fetch(l.url, 0)
                 if is_login_wall(html, final):
                     return ScrapeResult(list(found.values()), "login_required", f"Facebook login wall at {final}")
@@ -389,15 +387,12 @@ class FacebookScraper:
 
 
 def _start_playwright():
-    """Start a fresh Playwright driver (one per scrape run; stopped in `_Browser.__exit__`)."""
     from playwright.sync_api import sync_playwright
 
     return sync_playwright().start()
 
 
 class _Browser:
-    """Persistent-profile Chromium; `fetch(url, scrolls)` loads a page and scrolls it."""
-
     def __init__(self, profile_dir: Path, headless: bool, sleep: Callable[[float], None]):
         self.profile_dir = profile_dir
         self.headless = headless
@@ -415,17 +410,15 @@ class _Browser:
         self._page = self._ctx.pages[0] if self._ctx.pages else self._ctx.new_page()
         return self._fetch
 
-    def _fetch(self, url: str, scrolls: int) -> tuple[str, str]:
+    def _fetch(self, url: str, scrolls: int) -> Page:
         self._page.goto(url, wait_until="domcontentloaded", timeout=45_000)
         self.sleep(random.uniform(3, 5))
         for _ in range(scrolls):
             self._page.mouse.wheel(0, random.randint(1800, 3000))
             self.sleep(random.uniform(2, 4))
-        return self._page.url, self._page.content()
+        return Page(self._page.url, self._page.content())
 
     def __exit__(self, *exc) -> None:
-        # Always tear down Chrome *and* the node driver: `hunter serve` runs for days and a
-        # leaked headless browser idles at ~1 GB. A failing close must not discard the run's results.
         try:
             self._ctx.close()
         except Exception as e:

@@ -60,7 +60,6 @@ def test_direct_matches_all_point_to_earliest():
 
 
 def test_no_transitive_chaining():
-    # A~B and B~C but not A~C: C must not be hidden through B
     a = R(1, "Appartement 2 chambres à louer Sala Al Jadida", 4500, surface=80, days=0)
     b = R(2, "Appartement 2 chambres à louer Sala Al Jadida", 4500, surface=82, days=1)
     c = R(3, "Appartement 2 chambres à louer Sala Al Jadida", 4500, surface=84, days=2)
@@ -129,8 +128,6 @@ def test_same_source_different_neighbourhood_not_duplicate():
     assert find_duplicates([a, b]) == {}
 
 
-# --- live-run false positives (supervisor fix 1) --------------------------------
-
 DESC_A = ("Bel appartement meublé au deuxième étage avec ascenseur, deux chambres, salon marocain, cuisine équipée, "
           "balcon ensoleillé, proche du tramway et des commerces, résidence calme et sécurisée avec gardien")
 DESC_B = ("Appartement lumineux de deux chambres dans une résidence neuve, grande terrasse, parking sous-sol, "
@@ -194,7 +191,6 @@ def test_title_rule_not_used_when_a_description_is_usable():
 
 
 def test_live_fp_short_but_different_descriptions():
-    # real pair from the first live run: titles near-identical, same 60 m², different short texts
     a = R(1, "Appartement à louer 60 m² à Salé", 5000, bedrooms=2, surface=60,
           desc="Bel appartement meublé à louer, byti 2, nouveau salon, 2ème étage. Agent immobilier")
     b = R(2, "Appartement à louer de 60 m² à Salé", 5000, bedrooms=2, surface=60, days=1,
@@ -210,8 +206,6 @@ def test_avito_category_placeholder_photo_is_not_evidence():
 
 
 def test_same_agency_template_different_floors_not_duplicate():
-    # live run, listings 21/22: same agency template, same building, same price/m²/rooms —
-    # but 1er étage vs 2e étage (and 22 has an extra salle d'eau): two real flats, both must stay visible
     import json
     from pathlib import Path
     a, b = json.loads((Path(__file__).parent / "fixtures/brains/skillshare_belvedere_two_floors.json").read_text())

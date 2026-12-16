@@ -2,6 +2,7 @@ from datetime import datetime, timedelta
 
 from hunter import config, pipeline, storage
 from hunter.models import ListingFilter, RawListing, ScrapeResult
+from hunter.scrapers.facebook import DetailBudget
 
 AREA = config.Area("sala-al-jadida", "Sala Al Jadida", "Salé", "", "")
 
@@ -15,7 +16,7 @@ class Fake:
     def __init__(self, source, result):
         self.source = source
         self._result = result
-        self.known_ids = None
+        self.detailed_ids = None
 
     def scrape(self, area):
         return self._result() if callable(self._result) else self._result
@@ -86,13 +87,13 @@ def test_crashing_scraper_records_error(tmp_path):
     assert storage.last_runs(conn)[0]["status"] == "error"
 
 
-def test_scraper_gets_known_ids(tmp_path):
+def test_scraper_gets_detailed_ids(tmp_path):
     conn = storage.connect(tmp_path / "db")
     rows = [L("1", "Appartement à louer", 4000, description="2 chambres"), L("2", "Appartement à louer", 4100)]
     pipeline.run_scrape(conn, "avito", AREA, Fake("avito", ScrapeResult(rows, "ok")))
     f = Fake("avito", ScrapeResult([], "ok"))
     pipeline.run_scrape(conn, "avito", AREA, f)
-    assert f.known_ids == {"1"}
+    assert f.detailed_ids == {"1"}
 
 
 def test_scheduler_due_sources():
@@ -111,7 +112,7 @@ def test_scheduler_runs_one_scrape_at_a_time(tmp_path):
     s = pipeline.Scheduler(db_path=tmp_path / "db", intervals={}, facebook_ready=lambda: True,
                            runner=lambda conn, src: calls.append(src))
     s.trigger(["avito", "facebook"])
-    s.trigger(["avito"])  # queued while busy; must not run concurrently, dedup in queue
+    s.trigger(["avito"])
     s.drain()
     assert calls == ["avito", "facebook"]
 
@@ -155,7 +156,7 @@ def test_scheduler_survives_runner_and_connect_errors(tmp_path):
     s = pipeline.Scheduler(db_path=tmp_path / "nope" / "\0bad", intervals={}, facebook_ready=lambda: True,
                            runner=runner)
     s.trigger(["avito"])
-    s.drain()  # must not raise even though connect fails
+    s.drain()
     s.db_path = tmp_path / "db"
     s.trigger(["avito"])
     s.drain()
@@ -207,7 +208,7 @@ def test_rabat_area_configured():
     r = config.AREAS["rabat"]
     assert r.scope == "city" and r.city == "Rabat" and r.label == "Rabat"
     assert "rabat" in r.aliases and "الرباط" in r.aliases
-    assert list(config.AREAS)[0] == "sala-al-jadida"  # default area unchanged
+    assert list(config.AREAS)[0] == "sala-al-jadida"
 
 
 def test_temara_area_configured():
@@ -218,12 +219,10 @@ def test_temara_area_configured():
 
 
 def test_idle_scheduler_loop_sleeps_between_ticks(tmp_path):
-    """Regression: trigger() set the wake event even with nothing queued, so the loop's
-    wait(tick) returned at once and the scheduler thread spun at 100% CPU."""
     import time
     s = pipeline.Scheduler(db_path=tmp_path / "db", intervals={"avito": timedelta(hours=3)},
                            facebook_ready=lambda: True, runner=lambda conn, src: None, tick_seconds=60)
-    s.last_started["avito"] = datetime.now()  # nothing due
+    s.last_started["avito"] = datetime.now()
     checks = []
     real_due = s.due
     s.due = lambda now: checks.append(now) or real_due(now)
@@ -235,32 +234,32 @@ def test_idle_scheduler_loop_sleeps_between_ticks(tmp_path):
 
 def test_manual_trigger_still_wakes_a_sleeping_loop(tmp_path):
     import threading
-    import time
-    done = threading.Event()
-    s = pipeline.Scheduler(db_path=tmp_path / "db", intervals={"avito": timedelta(hours=3)},
-                           facebook_ready=lambda: True, runner=lambda conn, src: done.set(), tick_seconds=60)
-    s.last_started["avito"] = datetime.now()
+    done, first_pass = threading.Event(), threading.Event()
+    s = pipeline.Scheduler(db_path=tmp_path / "db",
+                           intervals={"avito": timedelta(hours=3), "facebook": timedelta(hours=12)},
+                           facebook_ready=lambda: first_pass.set() or True,
+                           runner=lambda conn, src: done.set(), tick_seconds=60)
+    s.last_started["avito"] = s.last_started["facebook"] = datetime.now()
     s.start()
-    time.sleep(0.2)  # loop is now asleep in wait(60)
+    assert first_pass.wait(2)
     s.run_now(["avito"])
     assert done.wait(2)
     s.stop()
 
 
 class BudgetFake:
-    """Facebook-like scraper: one detail budget for its lifetime, optional per-area share."""
 
     source = "facebook"
 
     def __init__(self, demand):
-        self.demand, self.max_details, self.details_used, self.per_area = demand, 30, 0, None
-        self.shares: list[int | None] = []
-        self.known_ids = set()
+        self.demand, self.detail_budget = demand, DetailBudget(30)
+        self.shares: list[int] = []
+        self.detailed_ids = set()
 
     def scrape(self, area):
-        self.shares.append(self.per_area)
-        left = self.max_details - self.details_used
-        self.details_used += min(self.demand[area.slug], left, self.per_area if self.per_area is not None else left)
+        share = self.detail_budget.take_area_share()
+        self.shares.append(share)
+        self.detail_budget.used += min(self.demand[area.slug], share)
         return ScrapeResult([], "error", "no listings in fake")
 
 
@@ -272,9 +271,9 @@ def test_facebook_run_shares_one_30_page_budget_across_areas(tmp_path, monkeypat
     monkeypatch.setattr(pipeline, "_make_scraper", lambda src: made.append(src) or fake)
     conn = storage.connect(tmp_path / "db")
     results = pipeline.run_all_areas(conn, "facebook")
-    assert len(results) == 3 and made == ["facebook"]  # ONE scraper (one budget) for the whole run
-    assert fake.shares == [10, 13, 13]  # fair split; what an area doesn't use rolls over
-    assert fake.details_used == 30
+    assert len(results) == 3 and made == ["facebook"]
+    assert fake.shares == [10, 13, 13]
+    assert fake.detail_budget.used == 30
 
 
 def test_next_run_gets_a_fresh_budget(tmp_path, monkeypatch):
@@ -285,15 +284,14 @@ def test_next_run_gets_a_fresh_budget(tmp_path, monkeypatch):
     conn = storage.connect(tmp_path / "db")
     pipeline.run_all_areas(conn, "facebook")
     pipeline.run_all_areas(conn, "facebook")
-    assert [f.details_used for f in fakes] == [30, 30]
+    assert [f.detail_budget.used for f in fakes] == [30, 30]
 
 
 def test_configured_facebook_areas_share_30_pages_without_starving_any(tmp_path, monkeypatch):
-    # the real AREAS (Sala Al Jadida, Kénitra, Rabat, Témara): every area wants more than it can get
     fake = BudgetFake({s: 50 for s in config.AREAS})
     monkeypatch.setattr(pipeline, "_make_scraper", lambda src: fake)
     conn = storage.connect(tmp_path / "db")
     results = pipeline.run_all_areas(conn, "facebook")
     assert len(results) == 4
-    assert fake.shares == [8, 8, 7, 7]  # ceil(left / areas left): the 4th area still gets its share
-    assert fake.details_used == 30
+    assert fake.shares == [8, 8, 7, 7]
+    assert fake.detail_budget.used == 30

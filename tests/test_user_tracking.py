@@ -62,7 +62,7 @@ def test_filter_by_my_status(tmp_path):
     storage.set_user_status(conn, b, "contacted")
     rows, _ = storage.query(conn, ListingFilter(user_status="favourite"))
     assert [r.id for r in rows] == [a]
-    rows, _ = storage.query(conn, ListingFilter(user_status="mine"))  # favourite OR contacted
+    rows, _ = storage.query(conn, ListingFilter(user_status="mine"))
     assert {r.id for r in rows} == {a, b}
 
 
@@ -75,7 +75,6 @@ def test_price_drop_tracked(tmp_path):
     r = storage.get_row(conn, i)
     assert r.prev_price == 5000 and r.price_drop == 500 and r.price_changed_at == t1
     assert storage.price_history(conn, i) == [(5000, T0), (4500, t1)]
-    # a missing price on a later scrape does not erase the drop
     storage.upsert_listings(conn, [L("a")], t1 + timedelta(hours=3))
     assert storage.get_row(conn, i).price_drop == 500
 

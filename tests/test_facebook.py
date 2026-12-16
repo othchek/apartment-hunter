@@ -127,11 +127,11 @@ def _scraper(fetch, **kw):
     return s, sleeps
 
 
-def test_scrape_respects_max_details_and_prefers_unknown_ids():
+def test_scrape_respects_max_details_and_prefers_undetailed_ids():
     all_ids = [l.source_id for l in parse_search_html(SEARCH, "x")]
     known = set(all_ids[:20])
     fb = FakeBrowser()
-    s, sleeps = _scraper(fb, max_details=3, known_ids=known)
+    s, sleeps = _scraper(fb, max_details=3, detailed_ids=known)
     result = s.scrape(AREA)
     assert result.status == "ok"
     assert len(result.listings) == 24
@@ -141,10 +141,10 @@ def test_scrape_respects_max_details_and_prefers_unknown_ids():
     assert len(sleeps) == 3 and all(2 <= d <= 6 for d in sleeps)
 
 
-def test_scrape_skips_known_ids_entirely():
+def test_scrape_skips_detailed_ids_entirely():
     all_ids = {l.source_id for l in parse_search_html(SEARCH, "x")}
     fb = FakeBrowser()
-    s, _ = _scraper(fb, max_details=30, known_ids=all_ids)
+    s, _ = _scraper(fb, max_details=30, detailed_ids=all_ids)
     assert s.scrape(AREA).status == "ok"
     assert fb.detail_urls == []
 
@@ -164,7 +164,7 @@ def test_login_wall_midrun_returns_partial_and_login_required():
     result = s.scrape(AREA)
     assert result.status == "login_required"
     assert len(result.listings) == 24
-    assert calls["n"] == 2  # stopped right at the wall, no retry
+    assert calls["n"] == 2
     assert result.error
 
 
@@ -227,7 +227,7 @@ def test_search_page_with_no_listings_is_an_error_not_ok():
     assert result.status == "error" and "no listings" in result.error
 
 
-from hunter.scrapers.facebook import detail_priority
+from hunter.scrapers.facebook import DetailPriority, detail_priority
 
 
 def _card(title: str, city: str | None) -> RawListing:
@@ -235,12 +235,12 @@ def _card(title: str, city: str | None) -> RawListing:
 
 
 def test_detail_priority_orders_alias_then_city_then_unknown_and_skips_other_cities():
-    assert detail_priority(_card("شقة للكراء بسلا الجديدة", "Salé"), AREA) == 0
-    assert detail_priority(_card("Appartement Sala Al Jadida", None), AREA) == 0
-    assert detail_priority(_card("Appartement à Rabat près de Sala El Jadida", "Rabat"), AREA) == 0  # text wins
-    assert detail_priority(_card("Appartement à louer", "Salé"), AREA) == 1
-    assert detail_priority(_card("Appartement à louer", "Sale"), AREA) == 1
-    assert detail_priority(_card("Appartement à louer", None), AREA) == 2
+    assert detail_priority(_card("شقة للكراء بسلا الجديدة", "Salé"), AREA) == DetailPriority.NAMES_AREA
+    assert detail_priority(_card("Appartement Sala Al Jadida", None), AREA) == DetailPriority.NAMES_AREA
+    assert detail_priority(_card("Appartement à Rabat près de Sala El Jadida", "Rabat"), AREA) == DetailPriority.NAMES_AREA
+    assert detail_priority(_card("Appartement à louer", "Salé"), AREA) == DetailPriority.IN_AREA_CITY
+    assert detail_priority(_card("Appartement à louer", "Sale"), AREA) == DetailPriority.IN_AREA_CITY
+    assert detail_priority(_card("Appartement à louer", None), AREA) == DetailPriority.CITY_UNKNOWN
     assert detail_priority(_card("Appartement à louer", "Rabat"), AREA) is None
     assert detail_priority(_card("Appartement à louer", "Sidi Bouqnadel"), AREA) is None
 
@@ -249,7 +249,6 @@ def test_scrape_skips_detail_visits_for_other_cities_but_keeps_their_cards():
     fb = FakeBrowser(pages={SEARCH_URL: SCROLLED})
     s, _ = _scraper(fb, max_details=100)
     result = s.scrape(AREA)
-    # Rabat cards whose text doesn't name the area (one Rabat card says "sala El jadida": text wins)
     rabat = {
         l.source_id for l in parse_search_html(SCROLLED, "x") if l.city == "Rabat" and detail_priority(l, AREA) is None
     }
@@ -265,10 +264,8 @@ def test_scrape_spends_detail_budget_on_alias_mentions_first():
     s.scrape(AREA)
     cards = {l.source_id: l for l in parse_search_html(SCROLLED, "x")}
     visited = [cards[u.split("/")[-2]] for u in fb.detail_urls]
-    assert len(visited) == 3 and all(detail_priority(l, AREA) == 0 for l in visited)
+    assert len(visited) == 3 and all(detail_priority(l, AREA) == DetailPriority.NAMES_AREA for l in visited)
 
-
-# ---------------------------------------------------------------- Kénitra (whole city)
 
 KENITRA = AREAS["kenitra"]
 SEARCH_KENITRA = (FIX / "search_kenitra.html").read_text()
@@ -289,7 +286,6 @@ def test_detail_priority_is_driven_by_the_area_not_hardcoded_to_sale():
     assert detail_priority(card("شقة للكراء القنيطرة", None), KENITRA) == 0
     assert detail_priority(card("Appartement à louer", "Mehdia"), KENITRA) is None
     assert detail_priority(card("Appartement à louer", "Salé"), KENITRA) is None
-    # and the other way round: Kénitra cards are off-area for Sala Al Jadida
     assert detail_priority(card("Appartement à louer", "Kenitra"), AREA) is None
 
 
@@ -302,11 +298,8 @@ def test_kenitra_scrape_visits_kenitra_cards_and_skips_mehdia():
     skipped = {i for i, l in cards.items() if detail_priority(l, KENITRA) is None}
     assert {cards[i].city for i in skipped} == {"Mehdia"}
     assert visited == set(cards) - skipped
-    assert {l.source_id for l in result.listings} >= set(cards)  # Mehdia cards still stored
+    assert {l.source_id for l in result.listings} >= set(cards)
 
-
-# ---------------------------------------------------------------- browser lifecycle
-# `hunter serve` lives for days; every scrape must leave no node driver / Chrome behind.
 
 import hunter.scrapers.facebook as fbmod
 from hunter.scrapers.facebook import FacebookScraper as _FS
@@ -385,7 +378,7 @@ def test_playwright_is_stopped_when_chrome_fails_to_launch(monkeypatch, tmp_path
 def test_failing_context_close_still_stops_playwright_and_keeps_results(monkeypatch, tmp_path):
     result, log = _scrape_with(monkeypatch, tmp_path, fail_close=True)
     assert log[-2:] == ["ctx.close", "pw.stop"]
-    assert result.status == "ok" and result.listings  # a cleanup hiccup must not throw the run away
+    assert result.status == "ok" and result.listings
 
 
 def test_each_scrape_gets_its_own_browser(monkeypatch, tmp_path):
@@ -410,12 +403,8 @@ def test_facebook_floor_comes_from_text():
     assert _with_text_hints(tall).floor is None
 
 
-# ---------------------------------------------------------------- one detail budget per run
-# Global constraint: <= 30 detail pages per Facebook RUN, i.e. across every area of that run.
-
-
 def _eligible(area=AREA) -> int:
-    from hunter.scrapers.facebook import detail_priority
+    from hunter.scrapers.facebook import DetailPriority, detail_priority
 
     return sum(detail_priority(l, area) is not None for l in parse_search_html(SEARCH, area.slug))
 
@@ -424,26 +413,26 @@ def test_detail_budget_is_shared_by_every_scrape_of_one_scraper():
     fb = FakeBrowser()
     s, _ = _scraper(fb, max_details=30)
     e = _eligible()
-    assert e > 10  # enough cards that 3 areas would blow a per-area budget
+    assert e > 10
     for _ in range(3):
-        s.known_ids = set()
+        s.detailed_ids = set()
         assert s.scrape(AREA).status == "ok"
     assert len(fb.detail_urls) == min(3 * e, 30) <= 30
-    assert s.details_used == len(fb.detail_urls)
+    assert s.detail_budget.used == len(fb.detail_urls)
 
 
-def test_per_area_share_caps_a_single_scrape():
+def test_area_share_caps_a_single_scrape():
     fb = FakeBrowser()
     s, _ = _scraper(fb, max_details=30)
-    s.per_area = 5
+    s.detail_budget.plan(6)
     s.scrape(AREA)
-    assert len(fb.detail_urls) == 5 and s.details_used == 5
+    assert len(fb.detail_urls) == 5 and s.detail_budget.used == 5
 
 
 def test_exhausted_budget_still_scrapes_the_search_page():
     fb = FakeBrowser()
     s, _ = _scraper(fb, max_details=30)
-    s.details_used = 30
+    s.detail_budget.used = 30
     result = s.scrape(AREA)
     assert result.status == "ok" and len(result.listings) == 24
     assert fb.detail_urls == [] and len(fb.calls) == 1
@@ -454,10 +443,7 @@ def test_card_with_only_price_and_location_gets_its_city():
     l = _from_card("1664009978689127", ["MAD800", "Rabat, Morocco"], None, "rabat")
     assert l.city == "Rabat" and l.price_mad == 800
     one_line = _from_card("2", ["MAD800", "Bel appartement"], None, "rabat")
-    assert one_line.city is None and one_line.title == "Bel appartement"  # a lone title stays a title
-
-
-# ---------------------------------------------------------------- Rabat (whole city)
+    assert one_line.city is None and one_line.title == "Bel appartement"
 
 
 def test_rabat_facebook_url_is_city_centred_5km():
@@ -473,20 +459,17 @@ def test_rabat_facebook_url_is_city_centred_5km():
 def test_parse_rabat_search_fixture():
     from collections import Counter
 
-    from hunter.scrapers.facebook import detail_priority
+    from hunter.scrapers.facebook import DetailPriority, detail_priority
 
     html = (Path(__file__).parent / "fixtures" / "facebook" / "search_rabat.html").read_text()
     listings = parse_search_html(html, "rabat")
     assert len(listings) == 54
-    assert Counter(l.city for l in listings) == {"Rabat": 54}  # no Salé/Témara at 5 km
+    assert Counter(l.city for l in listings) == {"Rabat": 54}
     assert all(l.area == "rabat" and l.url.startswith("https://www.facebook.com/marketplace/item/") for l in listings)
     assert sum(l.price_mad is not None for l in listings) == 39
     rabat = AREAS["rabat"]
-    assert all(detail_priority(l, rabat) is not None for l in listings)  # all eligible for a detail visit
+    assert all(detail_priority(l, rabat) is not None for l in listings)
     assert not is_login_wall(html, rabat.facebook_url)
-
-
-# ---------------------------------------------------------------- Témara (whole city)
 
 
 def test_temara_facebook_url_is_city_centred_4km():
@@ -503,12 +486,12 @@ def test_temara_facebook_url_is_city_centred_4km():
 def test_parse_temara_search_fixture():
     from collections import Counter
 
-    from hunter.scrapers.facebook import detail_priority
+    from hunter.scrapers.facebook import DetailPriority, detail_priority
 
     html = (Path(__file__).parent / "fixtures" / "facebook" / "search_temara.html").read_text()
     listings = parse_search_html(html, "temara")
     assert len(listings) == 84
-    assert Counter(l.city for l in listings) == {"Temara": 84}  # no Rabat/Harhoura/Skhirat cards at 4 km
+    assert Counter(l.city for l in listings) == {"Temara": 84}
     assert all(l.area == "temara" and l.url.startswith("https://www.facebook.com/marketplace/item/") for l in listings)
     assert sum(l.price_mad is not None for l in listings) == 76
     temara = AREAS["temara"]

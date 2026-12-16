@@ -1,4 +1,3 @@
-"""FastAPI backend: JSON API + the layout-A page."""
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
@@ -17,14 +16,14 @@ from pydantic import BaseModel
 from .. import storage
 from ..classify import extract_price_hint, rooms_hint
 from ..config import AREAS
-from ..models import AMENITIES, CATEGORIES, HIDDEN_KINDS, SOURCES, USER_STATUSES, ListingFilter, ListingRow
+from ..models import Category, HIDDEN_KINDS, SOURCES, USER_STATUSES, ListingFilter, ListingRow
 
 NEW_WITHIN = timedelta(hours=24)
 WEB_DIR = Path(__file__).parent
 
 
 class OverrideBody(BaseModel):
-    category: str | None = None
+    category: Category | None = None
 
 
 class StatusBody(BaseModel):
@@ -49,24 +48,26 @@ def _iso(dt: datetime | None) -> str | None:
     return dt.isoformat() if dt else None
 
 
-def _safe_url(url: str | None) -> str | None:
-    """Only http(s) links reach the page — a scraped "javascript:" URL must never become an href."""
+AMENITY_LABELS: dict[str, str] = {
+    "parking": "Parking", "elevator": "Lift", "airconditioner": "Air con", "heater": "Heating", "balcony": "Balcony",
+    "terrace": "Terrace", "security": "Security", "janitor": "Concierge", "furnished_kitchen": "Fitted kitchen",
+}
+
+def _http_url_or_none(url: str | None) -> str | None:
     return url if url and urlsplit(url).scheme in ("http", "https") else None
 
 
 def listing_json(r: ListingRow, now: datetime) -> dict[str, Any]:
-    # When the source gives no price, surface the one written in the text ("Longue durée : 7 500 DH/mois").
     hint = extract_price_hint(f"{r.title} {r.description or ''}") if r.price_mad is None else None
     return {
         "id": r.id,
         "title": r.title,
-        "url": _safe_url(r.url),
+        "http_url": _http_url_or_none(r.url),
         "price_mad": r.price_mad,
         "price_period": r.price_period,
         "price_hint_mad": hint[0] if hint else None,
         "price_hint_period": hint[1] if hint else None,
         "effective_rooms": r.effective_rooms,
-        # bedrooms for filtering/display: known value, else implied by the title (studio = 0, F3 = 2)
         "rooms_hint": r.effective_rooms if r.effective_rooms is not None else rooms_hint(r),
         "rooms_pieces": r.rooms_pieces,
         "bedrooms": r.bedrooms,
@@ -79,14 +80,13 @@ def listing_json(r: ListingRow, now: datetime) -> dict[str, Any]:
         "source": r.source,
         "area": r.area,
         "area_label": AREAS[r.area].label if r.area in AREAS else r.area,
-        "photos": [p for p in r.photos if _safe_url(p)],
+        "photos": [p for p in r.photos if _http_url_or_none(p)],
         "first_seen": _iso(r.first_seen),
         "posted_at": _iso(r.posted_at),
         "refreshed_at": _iso(r.refreshed_at),
         "reposted": r.reposted,
-        # new to us AND a genuinely new offer — an old ad bumped back to the top is "reposted", not new
         "is_new": r.first_seen >= now - NEW_WITHIN and not r.reposted,
-        "amenities": [a for a in r.amenities if a in AMENITIES],
+        "amenities": [a for a in r.amenities if a in AMENITY_LABELS],
         "category": r.category,
         "override_category": r.override_category,
         "effective_category": r.effective_category,
@@ -132,7 +132,8 @@ def create_app(db_path: Path, scrape_trigger: Callable[[list[str]], None] | None
         version = int(max(p.stat().st_mtime for p in (WEB_DIR / "static").iterdir()))
         return templates.TemplateResponse(
             request, "index.html",
-            {"area": area, "areas": list(AREAS.values()), "version": version},
+            {"area": area, "areas": list(AREAS.values()), "version": version,
+             "hidden_kinds": HIDDEN_KINDS, "amenity_labels": AMENITY_LABELS},
         )
 
     @app.get("/api/listings")
@@ -166,16 +167,13 @@ def create_app(db_path: Path, scrape_trigger: Callable[[list[str]], None] | None
             everything = storage.all_rows(conn)
             my_counts = {k: sum(r.user_status == k for r in everything) for k in ("favourite", "contacted")}
             if user_status:
-                # "My list" shows everything the user marked — in every area, whatever the sidebar
-                # filters or the classifier say (a favourite must never vanish because it became
-                # stale, a studio, or because another area is selected)
                 wanted = MY_LIST[user_status]
                 mine = [r for r in everything if r.user_status in wanted]
                 mine.sort(key=lambda r: (r.posted_at or r.first_seen, r.id), reverse=True)
                 hidden = storage.query(conn, ListingFilter(area=area or None, min_rooms=None), now)[1]
                 return {"listings": [listing_json(r, now) for r in mine], "hidden_counts": hidden,
                         "my_counts": my_counts}
-            for hood in hoods:  # neighbourhoods are disjoint, so per-hood counts add up
+            for hood in hoods:
                 f = ListingFilter(
                     area=area or None, neighbourhood=hood, min_price=min_price, max_price=max_price,
                     min_rooms=min_rooms or None, min_surface=min_surface, furnished=_bool(furnished),
@@ -183,8 +181,6 @@ def create_app(db_path: Path, scrape_trigger: Callable[[list[str]], None] | None
                 )
                 found, c = storage.query(conn, f, now)
                 if f.min_rooms is not None:
-                    # storage keeps rows with unknown rooms; drop those whose title implies too few
-                    # (a studio is 0 bedrooms). Hidden counts are left as storage computed them.
                     found = [r for r in found if r.effective_rooms is not None
                              or (h := rooms_hint(r)) is None or h >= f.min_rooms]
                 rows.update((r.id, r) for r in found)
@@ -192,7 +188,6 @@ def create_app(db_path: Path, scrape_trigger: Callable[[list[str]], None] | None
                     counts[k] += v
         ordered = sorted(rows.values(), key=lambda r: (r.posted_at or r.first_seen, r.id), reverse=True)
         if _bool(furnished) is not None:
-            # same order as storage.query: confirmed matches first, then "furnishing not stated"
             ordered.sort(key=lambda r: r.furnished is None)
         return {"listings": [listing_json(r, now) for r in ordered], "hidden_counts": counts, "my_counts": my_counts}
 
@@ -207,12 +202,10 @@ def create_app(db_path: Path, scrape_trigger: Callable[[list[str]], None] | None
 
     @app.post("/api/listings/{listing_id}/override")
     def override(listing_id: int, body: OverrideBody):
-        if body.category is not None and body.category not in CATEGORIES:
-            raise HTTPException(422, f"category must be one of {CATEGORIES} or null")
         with db() as conn:
             if storage.get_row(conn, listing_id) is None:
                 raise HTTPException(404, "listing not found")
-            storage.set_override(conn, listing_id, body.category)  # type: ignore[arg-type]
+            storage.set_override(conn, listing_id, body.category)
             return listing_json(storage.get_row(conn, listing_id), datetime.now())
 
     def _row_or_404(conn, listing_id: int) -> ListingRow:

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Stop and remove the Apartment Hunter systemd user service (data/ and browser-profile/ are kept).
 set -euo pipefail
 
 unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"

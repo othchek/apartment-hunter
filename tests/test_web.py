@@ -1,5 +1,6 @@
 import re
 from datetime import datetime, timedelta
+from typing import NamedTuple
 
 import pytest
 from fastapi.testclient import TestClient
@@ -26,7 +27,7 @@ def db(tmp_path):
         (raw("r1", "Appartement 2 chambres à louer", 4500, bedrooms=2, surface=80, furnished=False), "rental_monthly"),
         (raw("r2", "Appart meublé 3 chambres", 7000, bedrooms=3, furnished=True, hood="Hay Karima", source="facebook"), "rental_monthly"),
         (raw("r3", "Studio à louer", 2500, bedrooms=1), "rental_monthly"),
-        (raw("r4", "Appartement à louer", 5000), "rental_monthly"),  # rooms unknown → visible
+        (raw("r4", "Appartement à louer", 5000), "rental_monthly"),
         (raw("s1", "Appartement à vendre", 950000, bedrooms=2), "sale"),
         (raw("d1", "Appartement la nuit", 350, bedrooms=2), "short_term"),
     ]
@@ -61,7 +62,7 @@ def test_default_view_shows_visible_rentals_with_two_plus_rooms(client):
 def test_listing_payload_shape(client, db):
     _, ids = db
     l = next(x for x in client.get("/api/listings").json()["listings"] if x["id"] == ids["r1"])
-    for k in ("id", "title", "url", "price_mad", "effective_rooms", "surface_m2", "neighbourhood", "source",
+    for k in ("id", "title", "http_url", "price_mad", "effective_rooms", "surface_m2", "neighbourhood", "source",
               "photos", "first_seen", "posted_at", "is_new", "effective_category", "reasons", "hidden_kind"):
         assert k in l
     assert l["effective_rooms"] == 2 and l["is_new"] is True and l["hidden_kind"] is None
@@ -74,7 +75,7 @@ def test_filters(client):
     assert set(titles(client.get("/api/listings", params={"sources": "facebook"}))) == {"Appart meublé 3 chambres"}
     assert set(titles(client.get("/api/listings", params={"max_price": 4600}))) == {"Appartement 2 chambres à louer"}
     assert set(titles(client.get("/api/listings", params={"furnished": "true"}))) == {
-        "Appart meublé 3 chambres", "Appartement à louer"}  # unknown furnished never excluded
+        "Appart meublé 3 chambres", "Appartement à louer"}
     assert set(titles(client.get("/api/listings", params={"neighbourhood": "Hay Karima"}))) == {"Appart meublé 3 chambres"}
 
 
@@ -153,8 +154,7 @@ def test_non_http_listing_url_is_dropped(tmp_path):
     storage.set_classification(conn, i, Classification("rental_monthly", ["x"]))
     conn.close()
     ls = TestClient(create_app(tmp_path / "x.db")).get("/api/listings").json()["listings"]
-    assert ls[0]["url"] is None
-
+    assert ls[0]["http_url"] is None
 
 
 def test_price_hint_exposed_when_price_missing(tmp_path):
@@ -169,7 +169,7 @@ def test_price_hint_exposed_when_price_missing(tmp_path):
     ls = {x["title"]: x for x in TestClient(create_app(tmp_path / "h.db")).get("/api/listings").json()["listings"]}
     assert ls["Appartement meublé"]["price_hint_mad"] == 7500
     assert ls["Appartement meublé"]["price_hint_period"] == "month"
-    assert ls["Appartement à louer"]["price_hint_mad"] is None  # only when price_mad is missing
+    assert ls["Appartement à louer"]["price_hint_mad"] is None
 
 
 def test_wanted_is_a_hidden_kind_in_api(tmp_path):
@@ -197,14 +197,14 @@ def test_studio_rooms_hint_used_by_min_rooms_filter(tmp_path):
     conn.close()
     c = TestClient(create_app(tmp_path / "s.db"))
     default = {l["title"]: l for l in c.get("/api/listings").json()["listings"]}
-    assert set(default) == {"Appartement à louer", "Appartement F3 à louer", "Appartement 2 chambres"}  # studio dropped (0 < 2)
+    assert set(default) == {"Appartement à louer", "Appartement F3 à louer", "Appartement 2 chambres"}
     assert default["Appartement F3 à louer"]["rooms_hint"] == 2
-    assert default["Appartement à louer"]["rooms_hint"] is None   # unknown rooms still shown
+    assert default["Appartement à louer"]["rooms_hint"] is None
     assert default["Appartement 2 chambres"]["rooms_hint"] == 2
     anyrooms = {l["title"]: l for l in c.get("/api/listings", params={"min_rooms": 0}).json()["listings"]}
     assert anyrooms["Studio à louer agdal"]["rooms_hint"] == 0
     three = {l["title"] for l in c.get("/api/listings", params={"min_rooms": 3}).json()["listings"]}
-    assert three == {"Appartement à louer"}  # F3 (2) dropped, unknown kept
+    assert three == {"Appartement à louer"}
 
 
 def test_page_has_not_apartment_label(tmp_path):
@@ -212,15 +212,24 @@ def test_page_has_not_apartment_label(tmp_path):
     assert "not_apartment:" in js and "Not an apartment" in js
 
 
+class FurnishRow(NamedTuple):
+    sid: str
+    furnished: bool | None
+    hours_ago: int
+    hood: str
+
+
 def _furnish_db(tmp_path):
     conn = storage.connect(tmp_path / "f.db")
-    spec = [  # (sid, furnished, hours ago, hood) — newest unknown is newer than every confirmed one
-        ("u_new", None, 1, "Hay Karima"), ("y_old", True, 50, "Sala Al Jadida"), ("y_new", True, 5, "Hay Karima"),
-        ("n_mid", False, 20, "Sala Al Jadida"), ("u_old", None, 60, "Sala Al Jadida"),
+    rows = [
+        FurnishRow("u_new", None, 1, "Hay Karima"), FurnishRow("y_old", True, 50, "Sala Al Jadida"),
+        FurnishRow("y_new", True, 5, "Hay Karima"), FurnishRow("n_mid", False, 20, "Sala Al Jadida"),
+        FurnishRow("u_old", None, 60, "Sala Al Jadida"),
     ]
-    for sid, furn, h, hood in spec:
-        (i,) = storage.upsert_listings(conn, [raw(sid, f"Appartement {sid}", 4500, bedrooms=2, furnished=furn, hood=hood)],
-                                       NOW - timedelta(hours=h))
+    for r in rows:
+        (i,) = storage.upsert_listings(
+            conn, [raw(r.sid, f"Appartement {r.sid}", 4500, bedrooms=2, furnished=r.furnished, hood=r.hood)],
+            NOW - timedelta(hours=r.hours_ago))
         storage.set_classification(conn, i, Classification("rental_monthly", ["x"]))
     conn.close()
     return TestClient(create_app(tmp_path / "f.db"))
@@ -256,8 +265,6 @@ def test_page_has_out_of_area_label(tmp_path):
     assert "out_of_area:" in js and "Outside Sala Al Jadida" in js
 
 
-# --- user tracking (supervisor fix 6) ---------------------------------------------
-
 @pytest.fixture
 def track(tmp_path):
     path = tmp_path / "t.db"
@@ -269,7 +276,6 @@ def track(tmp_path):
         (i,) = storage.upsert_listings(conn, [raw(sid, title, price, bedrooms=bed)], NOW - timedelta(days=2))
         storage.set_classification(conn, i, Classification("sale" if sid == "x" else "rental_monthly", ["r"]))
         ids[sid] = i
-    # price drop on A: 5000 -> 4500
     storage.upsert_listings(conn, [raw("a", "Appartement A", 4500, bedrooms=2)], NOW - timedelta(days=1))
     conn.close()
     return TestClient(create_app(path)), ids
@@ -324,13 +330,13 @@ def test_price_history(track):
 
 def test_user_status_views_and_my_counts(track):
     c, ids = track
-    c.post(f"/api/listings/{ids['s']}/status", json={"status": "favourite"})   # studio: below default 2+ rooms
-    c.post(f"/api/listings/{ids['x']}/status", json={"status": "favourite"})   # auto-hidden as sale
+    c.post(f"/api/listings/{ids['s']}/status", json={"status": "favourite"})
+    c.post(f"/api/listings/{ids['x']}/status", json={"status": "favourite"})
     c.post(f"/api/listings/{ids['b']}/status", json={"status": "contacted"})
     body = c.get("/api/listings").json()
     assert body["my_counts"] == {"favourite": 2, "contacted": 1}
     fav = {l["id"] for l in c.get("/api/listings", params={"user_status": "favourite"}).json()["listings"]}
-    assert fav == {ids["s"], ids["x"]}   # My list ignores sidebar filters and auto-hiding
+    assert fav == {ids["s"], ids["x"]}
     mine = {l["id"] for l in c.get("/api/listings", params={"user_status": "mine"}).json()["listings"]}
     assert mine == {ids["s"], ids["x"], ids["b"]}
     assert c.get("/api/listings", params={"user_status": "nope"}).status_code == 422
@@ -345,12 +351,10 @@ def test_my_counts_ignore_filters(track):
 def test_page_has_tracking_ui(tmp_path):
     js = TestClient(create_app(tmp_path / "w.db")).get("/static/app.js").text
     html = TestClient(create_app(tmp_path / "w.db")).get("/").text
-    for s in ("not_interested:", "Not interested", "/status", "/note", "Price drops"):
+    for s in ("not_interested:", "Not interested", "/status", "/note"):
         assert s in js, s
-    assert 'id="my-list"' in html and 'id="drops-chip"' in html
+    assert 'id="my-list"' in html and 'id="drops-chip"' in html and "Price drops" in html
 
-
-# --- areas (supervisor fix 7) -------------------------------------------------------
 
 def test_api_areas_lists_config_areas(tmp_path):
     from hunter.config import AREAS
@@ -422,7 +426,7 @@ def test_reposted_listing_is_not_new_and_exposes_amenities(tmp_path):
     fresh = raw("f1", "Appartement 2 chambres neuf", 4200, bedrooms=2)
     fresh.posted_at = fresh.refreshed_at = NOW - timedelta(hours=1)
     for l in (bumped, fresh):
-        (i,) = storage.upsert_listings(conn, [l], NOW)  # both first seen just now
+        (i,) = storage.upsert_listings(conn, [l], NOW)
         storage.set_classification(conn, i, Classification("rental_monthly", ["ok"]))
     conn.close()
     got = {l["title"]: l for l in TestClient(create_app(path)).get("/api/listings").json()["listings"]}
@@ -430,7 +434,6 @@ def test_reposted_listing_is_not_new_and_exposes_amenities(tmp_path):
     assert b["reposted"] is True and b["is_new"] is False
     assert b["amenities"] == ["parking", "elevator"] and b["refreshed_at"]
     assert f["reposted"] is False and f["is_new"] is True and f["amenities"] == []
-    # newest real posting first: the bump does not lift the old ad to the top
     assert [l["title"] for l in TestClient(create_app(path)).get("/api/listings").json()["listings"]][0] == f["title"]
 
 
@@ -444,3 +447,9 @@ def test_payload_has_floor(tmp_path):
     conn.close()
     (got,) = TestClient(create_app(path)).get("/api/listings").json()["listings"]
     assert got["floor"] == 0
+
+
+def test_every_amenity_has_exactly_one_label():
+    from hunter.models import AMENITIES
+    from hunter.web.app import AMENITY_LABELS
+    assert tuple(AMENITY_LABELS) == AMENITIES

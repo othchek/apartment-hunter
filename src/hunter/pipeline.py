@@ -1,4 +1,3 @@
-"""scrape -> store -> classify -> dedup, plus the in-server scheduler."""
 from __future__ import annotations
 
 import logging
@@ -19,11 +18,10 @@ log = logging.getLogger("hunter.pipeline")
 def _make_scraper(source: str):
     from .cli import SCRAPERS
 
-    return SCRAPERS[source]()
+    return SCRAPERS[source](config.PROFILE_DIR)
 
 
 def refresh_annotations(conn) -> None:
-    """Re-classify every row (cheap, and picks up classifier improvements), then recompute duplicates."""
     rows = storage.all_rows(conn)
     for r in rows:
         c = classify(r)
@@ -38,14 +36,13 @@ def refresh_annotations(conn) -> None:
 
 def run_scrape(conn, source: str, area: config.Area, scraper=None) -> ScrapeResult:
     scraper = scraper or _make_scraper(source)
-    if hasattr(scraper, "known_ids"):
-        # "known" = we already have its detail-page data; search-only rows still need a visit
-        scraper.known_ids = {
+    if hasattr(scraper, "detailed_ids"):
+        scraper.detailed_ids = {
             r.source_id for r in storage.all_rows(conn, source) if r.area == area.slug and r.description
         }
     try:
         result = scraper.scrape(area)
-    except Exception as e:  # a crashing scraper must still leave a run record
+    except Exception as e:
         log.exception("%s scrape crashed", source)
         result = ScrapeResult([], "error", f"{type(e).__name__}: {e}")
     now = datetime.now()
@@ -54,12 +51,11 @@ def run_scrape(conn, source: str, area: config.Area, scraper=None) -> ScrapeResu
                        {l.source_id for l in result.listings}, now, result.error)
     refresh_annotations(conn)
     log.info("%s: %d listings, %d new, status=%s", source, len(result.listings), len(new_ids), result.status)
-    result.new_count = len(new_ids)  # type: ignore[attr-defined]
+    result.new_count = len(new_ids)
     return result
 
 
 def areas_for(source: str) -> list[config.Area]:
-    """Configured areas that have a search URL for this source."""
     attr = f"{source}_url"
     return [a for a in config.AREAS.values() if getattr(a, attr, "")]
 
@@ -68,15 +64,12 @@ def run_areas(
     conn, source: str, areas: list[config.Area], scraper=None,
     report: Callable[[ScrapeResult], None] | None = None,
 ) -> list[ScrapeResult]:
-    """One run of `source` over `areas` with ONE scraper, so per-run limits hold for the whole run
-    (Facebook: <= max_details detail pages in total, not per area). A scraper with a `per_area`
-    attribute gets a fair share of what is left before each area; unused pages roll over."""
     scraper = scraper or _make_scraper(source)
+    budget = getattr(scraper, "detail_budget", None)
+    if budget is not None:
+        budget.plan(len(areas))
     results = []
-    for i, area in enumerate(areas):
-        if hasattr(scraper, "per_area"):
-            left = max(0, scraper.max_details - scraper.details_used)
-            scraper.per_area = -(-left // (len(areas) - i))  # ceil
+    for area in areas:
         result = run_scrape(conn, source, area, scraper)
         results.append(result)
         if report:
@@ -85,7 +78,6 @@ def run_areas(
 
 
 def run_all_areas(conn, source: str) -> list[ScrapeResult]:
-    """One scheduled job = this source over every configured area, one after the other."""
     return run_areas(conn, source, areas_for(source))
 
 
@@ -94,13 +86,10 @@ def facebook_profile_ready(profile_dir: Path = config.PROFILE_DIR) -> bool:
 
 
 DEFAULT_INTERVALS = {"avito": timedelta(hours=3), "facebook": timedelta(hours=12)}
-# Even a manual "Refresh now" never hits Facebook more often than this.
 FACEBOOK_MIN_GAP = timedelta(hours=1)
 
 
 class Scheduler:
-    """Runs scrapes one at a time in a background thread: periodic + on demand."""
-
     def __init__(
         self,
         db_path: Path | None,
@@ -118,14 +107,13 @@ class Scheduler:
         self.running: str | None = None
         self._queue: deque[str] = deque()
         self._lock = threading.Lock()
-        self._wake = threading.Event()
+        self._work_queued = threading.Condition(self._lock)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._conn = None
         self._load_last_runs()
 
     def _load_last_runs(self) -> None:
-        """Remember when each source last ran, so a server restart doesn't re-scrape at once."""
         if self.db_path is None or not Path(self.db_path).exists():
             return
         try:
@@ -159,12 +147,10 @@ class Scheduler:
                     continue
                 if s not in self._queue and s != self.running:
                     self._queue.append(s)
-            queued = bool(self._queue)
-        if queued:  # only wake the loop when there is work — an unconditional set() made it spin
-            self._wake.set()
+            if self._queue:
+                self._work_queued.notify()
 
     def drain(self) -> None:
-        """Run everything queued, one by one, in the calling thread."""
         while True:
             with self._lock:
                 if not self._queue:
@@ -181,8 +167,6 @@ class Scheduler:
                 log.exception("scheduled %s scrape failed", src)
 
     def run_now(self, sources: list[str]) -> None:
-        """Manual refresh. With the background loop running it just wakes it;
-        otherwise (serve --no-schedule) it runs the queue in a one-off thread."""
         self.trigger(sources)
         if self._thread is None or not self._thread.is_alive():
             self._thread = threading.Thread(target=self.drain, name="hunter-manual-scrape", daemon=True)
@@ -190,15 +174,14 @@ class Scheduler:
 
     def _loop(self) -> None:
         while not self._stop.is_set():
-            # clear BEFORE looking at the queue: a run_now() that lands while we drain is
-            # either drained in this pass or leaves the event set for the next one
-            self._wake.clear()
             try:
                 self.trigger(self.due(datetime.now()))
                 self.drain()
             except Exception:
                 log.exception("scheduler loop error")
-            self._wake.wait(self.tick_seconds)
+            with self._lock:
+                if not self._queue and not self._stop.is_set():
+                    self._work_queued.wait(self.tick_seconds)
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._loop, name="hunter-scheduler", daemon=True)
@@ -206,4 +189,5 @@ class Scheduler:
 
     def stop(self) -> None:
         self._stop.set()
-        self._wake.set()
+        with self._lock:
+            self._work_queued.notify_all()
